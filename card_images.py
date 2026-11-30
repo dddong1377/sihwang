@@ -14,6 +14,7 @@ from pathlib import Path
 import streamlit.components.v1 as components
 
 from kakao_text import KEYWORD_COUNT, _pick_keywords
+from mobile_share import MOBILE_CSS, SHARE_JS
 
 
 # ---------------------------------------------------------------
@@ -728,22 +729,27 @@ function download(blob, name) {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
+__SHARE_JS__
+
 async function make() {
   const btn = document.getElementById('mk'), st = document.getElementById('status'), prev = document.getElementById('prev');
   try {
     btn.disabled = true; st.textContent = ' 이미지를 만드는 중...'; prev.innerHTML = '';
     try { await Promise.all(FACES); } catch (e) {}
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
-    const pages = paginate(); const files = [];
+    const pages = paginate(); const files = [], items = [];
     for (let i = 0; i < pages.length; i++) {
       const cv = drawPage(pages[i], D.scale);
       const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
       const name = String(i + 1).padStart(2, '0') + '_' + safeName(pages[i].name) + '.png';
       files.push({name, data: new Uint8Array(await blob.arrayBuffer())});
-      const img = document.createElement('img'); img.src = URL.createObjectURL(blob); img.title = name; prev.appendChild(img);
+      items.push({name, blob});
+      const img = document.createElement('img'); img.src = URL.createObjectURL(blob); img.title = name; img.alt = name; prev.appendChild(img);
     }
-    download(makeZip(files), D.prefix + '_카드이미지.zip');
-    st.textContent = ' 완료 · ' + pages.length + '장 (ZIP으로 내려받았습니다)';
+    const zip = makeZip(files), zipName = D.prefix + '_카드이미지.zip';
+    const box = document.getElementById('acts'); showActions(box, items, [{label: '📦 ZIP으로 받기', blob: zip, name: zipName}]);
+    if (!TOUCH) { download(zip, zipName); st.textContent = ' 완료 · ' + pages.length + '장 (ZIP으로 내려받았습니다)'; }
+    else st.textContent = ' 완료 · ' + pages.length + '장';
   } catch (e) { st.textContent = ' 실패: ' + (e && e.message ? e.message : e); }
   finally { btn.disabled = false; }
 }
@@ -757,7 +763,8 @@ body{background:transparent;font-family:'Malgun Gothic','Apple SD Gothic Neo',sa
 .bar button{padding:6px 12px;cursor:pointer}
 #prev{display:flex;gap:10px;overflow-x:auto;margin-top:10px;padding-bottom:6px}
 #prev img{width:180px;height:240px;border:1px solid #ccc;border-radius:6px;flex:0 0 auto}
-"""
+@media (pointer:coarse),(max-width:640px){#prev{scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}#prev img{width:72vw;height:auto;aspect-ratio:3/4;scroll-snap-align:start}}
+""" + MOBILE_CSS
 
 
 def build_data(markdown, prefix, now_token="", scale=1):
@@ -827,10 +834,11 @@ def render_card_images(markdown, prefix, now_token="", scale=1):
       <button id="mk">🖼️ 카드 이미지 만들기 (720×960)</button>
       <span id="status"></span>
     </div>
+    <div id="acts"></div>
     <div id="prev"></div>
-    <script>{JS.replace('__DATA__', payload)}</script>
+    <script>{JS.replace('__SHARE_JS__', SHARE_JS).replace('__DATA__', payload)}</script>
     """
 
     import streamlit.components.v1 as _components
 
-    _components.html(page, height=330, scrolling=True)
+    _components.html(page, height=430, scrolling=True)
