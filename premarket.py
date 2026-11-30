@@ -29,7 +29,9 @@ from autorun import (
 from usage_store import load_usage, add_usage
 
 
-st.set_page_config(page_title="MTNW 장전 시황", layout="wide")
+from device import sidebar_state as _sidebar_state
+
+st.set_page_config(page_title="MTNW 장전 시황", layout="wide", initial_sidebar_state=_sidebar_state())
 
 KST = ZoneInfo("Asia/Seoul")
 WEEKDAYS = "월화수목금토일"
