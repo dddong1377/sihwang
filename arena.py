@@ -12,7 +12,9 @@ import streamlit as st
 
 # set_page_config 는 이 페이지에서 가장 먼저 실행되는 화면 명령이어야 합니다.
 # (아래의 어떤 st.* 호출보다 먼저 둡니다. 오류 안내도 이 줄 뒤에서만 표시합니다.)
-st.set_page_config(page_title="MTNW 주식 대결 (베타)", layout="wide")
+from device import sidebar_state as _sidebar_state
+
+st.set_page_config(page_title="MTNW 주식 대결 (베타)", layout="wide", initial_sidebar_state=_sidebar_state())
 
 ROOT = Path(__file__).resolve().parent
 
