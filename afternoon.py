@@ -29,7 +29,9 @@ except Exception:  # ip_notice.py 가 없으면 예전 안내 문구로 대신�
         st.warning("허용 IP 문제로 보입니다. 토스증권 PC 웹 → 설정 → Open API → 허용 IP 관리에 서버 IP를 등록하세요.")
 from usage_store import load_usage, add_usage
 
-st.set_page_config(page_title="MTNW 오후 시황", layout="wide")
+from device import sidebar_state as _sidebar_state
+
+st.set_page_config(page_title="MTNW 오후 시황", layout="wide", initial_sidebar_state=_sidebar_state())
 
 KST = ZoneInfo("Asia/Seoul")
 BASE = "https://openapi.tossinvest.com"
