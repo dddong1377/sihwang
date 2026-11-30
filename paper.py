@@ -10,7 +10,9 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 # set_page_config 는 이 페이지에서 가장 먼저 실행되는 화면 명령이어야 합니다.
-st.set_page_config(page_title="MTNW 오늘의 지면", layout="wide")
+from device import sidebar_state as _sidebar_state
+
+st.set_page_config(page_title="MTNW 오늘의 지면", layout="wide", initial_sidebar_state=_sidebar_state())
 
 ROOT = Path(__file__).resolve().parent
 
