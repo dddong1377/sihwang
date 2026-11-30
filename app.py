@@ -7,6 +7,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from autorun import render_auto_sidebar
+from device import inject_css
 
 # 사이드바 메뉴: 이름·글자 크기를 여기서 정합니다.
 main_pages = [
@@ -91,32 +92,6 @@ st.markdown(
         color: #5b6270 !important;
         opacity: 1 !important;
     }
-    /* 휴대폰 화면: 여백을 줄이고, 손가락으로 누르기 쉬운 버튼·입력칸, 넓은 표는 옆으로 밀어 보기 */
-    @media (max-width: 640px) {
-        [data-testid="stMainBlockContainer"], .block-container {
-            padding: 1rem .8rem 5rem !important;
-        }
-        h1 { font-size: 1.55rem !important; line-height: 1.25 !important; }
-        h2 { font-size: 1.3rem !important; }
-        h3 { font-size: 1.12rem !important; }
-        [data-testid="stSidebarNavLink"] span,
-        [data-testid="stSidebarNavLink"] p { font-size: 1.15rem !important; }
-        .stButton > button, .stDownloadButton > button, [data-testid^="stBaseButton"] {
-            min-height: 48px;
-            font-size: 16px !important;
-        }
-        .stButton > button, .stDownloadButton > button { width: 100%; }
-        textarea, input, [data-baseweb="select"] * { font-size: 16px !important; }
-        button[data-baseweb="tab"] { min-height: 44px; padding: .55rem .8rem; }
-        [data-testid="stMarkdownContainer"] table {
-            display: block;
-            overflow-x: auto;
-            white-space: nowrap;
-            -webkit-overflow-scrolling: touch;
-        }
-        [data-testid="stHorizontalBlock"] { gap: .5rem !important; }
-        iframe { max-width: 100%; }
-    }
     @media (prefers-color-scheme: dark) {
         [data-testid="stCaptionContainer"],
         [data-testid="stCaptionContainer"] *,
@@ -136,6 +111,9 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+# 모바일 사이트 / 데스크탑 사이트 구분 (접속 기기 기준)
+inject_css()
 
 # 왼쪽 메뉴의 '자동 실행' 스위치 (로그인 후에만 표시)
 render_auto_sidebar()
