@@ -95,12 +95,12 @@ def load_prices(codes, years):
 def demo_prices(codes, years, seed=7):
     """인터넷 없이 화면·전략을 시험해 볼 수 있는 가상 가격 (실제 시세가 아닙니다)."""
 
-    rng = np.random.default_rng(seed)
     end = pd.Timestamp(datetime.datetime.now(KST).date())
     days = pd.bdate_range(end=end, periods=int(252 * years))
     data = {}
 
     for code in codes:
+        rng = np.random.default_rng(seed + int(code))   # 종목마다 고정된 가상 가격 (조합이 달라도 같음)
         drift = rng.normal(0.0004, 0.0003)
         vol = rng.uniform(0.012, 0.03)
         shocks = rng.normal(drift, vol, len(days))
@@ -121,3 +121,4 @@ def latest_closed_date(prices, now=None):
         return earlier[-1] if earlier else None
 
     return prices.index[-1]
+
