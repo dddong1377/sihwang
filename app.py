@@ -52,6 +52,12 @@ test_pages = [
         url_path="Arena",
     ),
     st.Page(
+        "quant.py",
+        title="퀀트 테스트(백테스트·모의계좌)",
+        icon="📊",
+        url_path="quant",
+    ),
+    st.Page(
         "report_digest.py",
         title="리포트 압축(사용X)",
         icon="📑",
