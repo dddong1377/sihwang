@@ -17,7 +17,9 @@ import streamlit.components.v1 as components
 from usage_store import load_usage, add_usage
 
 
-st.set_page_config(page_title="MTNW 리포트 압축", layout="wide")
+from device import sidebar_state as _sidebar_state
+
+st.set_page_config(page_title="MTNW 리포트 압축", layout="wide", initial_sidebar_state=_sidebar_state())
 
 KST = ZoneInfo("Asia/Seoul")
 
