@@ -306,3 +306,32 @@ def split_metrics(equity, ratio):
     train, test = equity.iloc[:cut], equity.iloc[cut - 1:]
 
     return {"train": metrics(train), "test": metrics(test), "cut": equity.index[cut]}
+
+
+def plan_orders(state, row, target):
+    """다음 거래일에 낼 예정 주문(기준가=최근 종가). target이 None/전부 NaN이면 '주문 없음'."""
+
+    if target is None or target.isna().all():
+        return []
+
+    target = target.fillna(0.0)
+    equity = _value(state, row)
+    orders = []
+
+    for sym in sorted(set(target.index) | set(state["positions"])):
+        price = row.get(sym, np.nan)
+
+        if price is None or math.isnan(price) or price <= 0:
+            continue
+
+        want = int((target.get(sym, 0.0) * equity) // price) if target.get(sym, 0.0) > 0 else 0
+        have = state["positions"].get(sym, {}).get("qty", 0)
+
+        if want > have:
+            orders.append((sym, "BUY", want - have, float(price)))
+        elif have > want:
+            orders.append((sym, "SELL", have - want, float(price)))
+
+    orders.sort(key=lambda o: (o[1] != "SELL", o[0]))
+
+    return orders
