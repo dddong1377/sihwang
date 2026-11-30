@@ -8,6 +8,7 @@
 import json
 
 from card_images import _font_data
+from mobile_share import MOBILE_CSS, SHARE_JS
 from paper_model import build_model, issue_number
 
 W, H = 720, 960
@@ -458,16 +459,26 @@ function drawPage(i, pages, scale) {
 }
 
 // ---------- 긴 이미지 1장 ----------
-function drawLong(scale) {
+function layoutLong() {
   const flow = buildFlow().map(f => ({tail: f.tail, p: f.make(CW)}));
   const ordered = flow.filter(f => !f.tail).concat(flow.filter(f => f.tail));
   const y1 = page1(dryCtx(), 1, '', [], true) + 6;
   let total = y1;
   ordered.forEach(f => { total += f.p.h + 16; });
-  const HH = Math.ceil(total + 64);
-  const cv = document.createElement('canvas'); cv.width = W * scale; cv.height = HH * scale;
-  const ctx = cv.getContext('2d'); ctx.scale(scale, scale);
-  ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, HH);
+  return {ordered, HH: Math.ceil(total + 64)};
+}
+// 휴대폰 브라우저의 캔버스 크기 한도(약 1,600만 화소)를 넘는 긴 지면만 같은 배율 그대로 위아래로 나눕니다. PC는 나누지 않습니다.
+function longParts(scale) {
+  if (!TOUCH) return 1;
+  return Math.max(1, Math.ceil((W * scale) * (layoutLong().HH * scale) / 14000000));
+}
+function drawLong(scale, part, parts) {
+  part = part || 0; parts = parts || 1;
+  const {ordered, HH} = layoutLong();
+  const sliceH = Math.ceil(HH / parts);
+  const cv = document.createElement('canvas'); cv.width = W * scale; cv.height = sliceH * scale;
+  const ctx = cv.getContext('2d'); ctx.scale(scale, scale); ctx.translate(0, -part * sliceH);
+  ctx.fillStyle = PAPER; ctx.fillRect(0, part * sliceH, W, sliceH);
   let y = page1(ctx, 1, '', [], true) + 6;
   ordered.forEach(f => { f.p.draw(ctx, M, y); y += f.p.h + 16; });
   const fy = HH - 46;
@@ -506,6 +517,7 @@ function download(blob, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
+__SHARE_JS__
 window.__PAPER = {paginate, drawPage, drawLong, ready: Promise.all(FACES)};
 
 async function make() {
@@ -514,11 +526,18 @@ async function make() {
     btn.disabled = true; st.textContent = ' 지면을 만드는 중...'; prev.innerHTML = '';
     try { await Promise.all(FACES); } catch (e) {}
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
-    const cv = drawLong(D.scale);
-    const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
-    const img = document.createElement('img'); img.src = URL.createObjectURL(blob); prev.appendChild(img);
-    download(blob, D.prefix + '_지면.png');
-    st.textContent = ' 완료 · 긴 이미지 1장 (' + cv.width + '×' + cv.height + ') 내려받았습니다';
+    const parts = longParts(D.scale), items = [];
+    let last = null;
+    for (let k = 0; k < parts; k++) {
+      const cv = drawLong(D.scale, k, parts); last = cv;
+      const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+      const name = D.prefix + '_지면' + (parts > 1 ? '_' + (k + 1) : '') + '.png';
+      items.push({name, blob});
+      const img = document.createElement('img'); img.src = URL.createObjectURL(blob); img.alt = name; prev.appendChild(img);
+    }
+    showActions(document.getElementById('actsp'), items, parts > 1 ? [] : [{label: '💾 PNG로 받기', blob: items[0].blob, name: items[0].name}]);
+    if (!TOUCH) { items.forEach(i => download(i.blob, i.name)); st.textContent = ' 완료 · 긴 이미지 1장 (' + last.width + '×' + last.height + ') 내려받았습니다'; }
+    else st.textContent = ' 완료 · ' + (parts > 1 ? '긴 이미지를 ' + parts + '장으로 나눴어요 (휴대폰 화면 한도)' : '긴 이미지 1장');
   } catch (e) { st.textContent = ' 실패: ' + (e && e.message ? e.message : e); }
   finally { btn.disabled = false; }
 }
@@ -533,7 +552,8 @@ body{background:transparent;font-family:'Malgun Gothic','Apple SD Gothic Neo',sa
 #prevp{margin-top:10px;max-height:520px;overflow-y:auto;border:1px solid #ccc;border-radius:6px;display:none}
 #prevp:not(:empty){display:block}
 #prevp img{width:100%;display:block}
-"""
+@media (pointer:coarse),(max-width:640px){#prevp{max-height:60vh;-webkit-overflow-scrolling:touch}}
+""" + MOBILE_CSS
 
 
 def saved_days():
@@ -579,8 +599,9 @@ def render_paper_images(markdown, prefix, now_token="", scale=1.5, issue_no=None
       <button id="mkp">📰 지면 이미지 만들기 (긴 이미지 1장 · 카카오톡용 아님)</button>
       <span id="statusp"></span>
     </div>
+    <div id="actsp"></div>
     <div id="prevp"></div>
-    <script>{JS.replace('__DATA__', payload)}</script>
+    <script>{JS.replace('__SHARE_JS__', SHARE_JS).replace('__DATA__', payload)}</script>
     """
 
-    components.html(page, height=620, scrolling=True)
+    components.html(page, height=700, scrolling=True)
