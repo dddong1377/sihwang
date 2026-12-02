@@ -12,7 +12,7 @@ import datetime
 import streamlit as st
 
 SOURCES = {
-    "자동 (토스 원래 종가 + 네이버 대조, 다르면 보류)": "auto",
+    "자동 (당일은 공식 등락률, 아니면 토스 원래 종가 + 네이버 대조)": "auto",
     "네이버 금융 종가만": "naver",
     "토스 원래 종가만 (대조 없이)": "toss",
 }
@@ -77,6 +77,18 @@ def render_fix_tools(store, logic, prices, now_kst, day_text, judge_pending):
                 except Exception as error:
                     naver_text = f"오류: {str(error)[:60]}"
 
+                official_text = ""
+
+                if day == now_kst().date():
+                    try:
+                        off = prices.official_day(symbol, day)
+                        official_text = (
+                            f"{off['pct']:+.2f}% (기준가 {off['base']:,.0f} → 종가 {off['close']:,.0f}) {off['source']}"
+                            if off["status"] == "ok" else f"{off['status']}: {off['note']}"
+                        )
+                    except Exception as error:
+                        official_text = f"오류: {str(error)[:60]}"
+
                 if toss_pct is not None and naver_pct is not None:
                     diff = "일치" if abs(toss_pct - naver_pct) <= 0.3 else f"차이 {abs(toss_pct - naver_pct):.2f}%p ⚠️"
                 else:
@@ -90,6 +102,7 @@ def render_fix_tools(store, logic, prices, now_kst, day_text, judge_pending):
                     "네이버 종가": naver_text,
                     "네이버 등락률": _show(naver_pct),
                     "대조": diff,
+                    "공식(앱 기준)": official_text or "- (당일만 조회)",
                 })
 
         st.table(rows)
