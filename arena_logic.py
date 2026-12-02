@@ -6,6 +6,15 @@
   (그 시간 안에서는 몇 번이든 바꿀 수 있습니다.)
 - 대결일 장마감(15:40 이후, 종가 확정) 뒤 두 종목의 '당일 등락률'을 비교해 높은 쪽이 승리합니다.
 - 휴장·데이터 없음은 무효 처리하고 적중률에서 뺍니다. 등락률이 같으면 무승부(적중률에서 제외).
+
+[수정 내역]
+- day_return: 입력 순서와 상관없이 '당일 바로 직전 거래일 종가'를 기준으로 계산하도록 수정
+  (날짜 정렬이 섞여 있어도 엉뚱한 날 종가가 기준이 되지 않음)
+- 전 거래일 데이터가 너무 멀리 떨어져 있거나(누락 의심), 등락률이 상·하한가(±30%)를 넘으면
+  잘못된 데이터로 보고 None(무효) 처리
+- 등락률을 화면에 보이는 값(소수 둘째 자리)으로 반올림해 승패를 판정 (보이는 값과 승패가 어긋나지 않게)
+- 판정 결과에 a_basis / b_basis(직전 종가 날짜·직전 종가·당일 종가)를 함께 저장 → 증권사 앱 수치와 바로 대조 가능
+- rejudge_round: 이미 판정된 라운드를 올바른 종가로 다시 판정하는 도우미 추가
 """
 
 import datetime
@@ -19,6 +28,10 @@ CLOSE_CONFIRM = datetime.time(15, 40)
 GIVE_UP_AFTER = datetime.time(18, 0)   # 이 시각이 지나도 오늘 봉이 없으면 휴장으로 봄
 DRAW_EPS = 0.005                        # 등락률 차이가 이보다 작으면 무승부(%p)
 MIN_RANKED = {"week": 5, "month": 10, "all": 10}
+
+MAX_PREV_GAP_DAYS = 10                  # 직전 종가가 이보다 오래전이면 데이터 누락으로 봄(추석·설 연휴 감안)
+MAX_ABS_PCT = 30.0                      # 국내 주식 가격제한폭. 이를 넘는 등락률은 데이터 오류로 봄
+PCT_DIGITS = 2                          # 화면에 보이는 소수 자리. 승패도 이 자리에서 판정
 
 REASONS = (
     "선택 안 함",
@@ -115,29 +128,63 @@ def make_matches(top, day_text, n=N_MATCHES):
 # 판정
 # ---------------------------------------------------------------
 
-def day_return(closes, day):
-    """closes: [(date, 종가)] 오름차순. 그날 등락률(%) 또는 None."""
+def day_return_detail(closes, day, max_gap_days=MAX_PREV_GAP_DAYS):
+    """closes: [(date, 종가)] (순서 무관). 그날 등락률(%)과 계산 근거를 돌려줍니다.
 
-    previous = None
+    반환: (등락률 또는 None, 근거 dict 또는 None)
+    근거 dict: {"prev_date", "prev", "close"} 또는 의심 사유 {"suspect": ...}
+
+    - 기준은 '당일 바로 직전 날짜'의 종가입니다 (입력이 정렬되어 있지 않아도 동일).
+    - 당일 종가가 없으면 None.
+    - 직전 종가가 없거나, 너무 오래전이거나, 등락률이 ±30%를 넘으면 None(무효 후보)."""
+
+    today_close = None
+    prev_date = None
+    prev_close = None
 
     for d, close in closes:
         if d == day:
-            if not previous:
-                return None
+            today_close = close
+        elif d < day and (prev_date is None or d > prev_date):
+            prev_date, prev_close = d, close
 
-            return (close - previous) / previous * 100
+    if today_close is None:
+        return None, None
 
-        if d < day:
-            previous = close
+    if not prev_close or prev_date is None:
+        return None, {"suspect": "no_prev"}
 
-    return None
+    if (day - prev_date).days > max_gap_days:
+        return None, {"suspect": "prev_gap", "prev_date": prev_date.isoformat()}
+
+    pct = (today_close - prev_close) / prev_close * 100
+
+    if abs(pct) > MAX_ABS_PCT:
+        return None, {
+            "suspect": "out_of_limit",
+            "prev_date": prev_date.isoformat(),
+            "prev": prev_close,
+            "close": today_close,
+        }
+
+    return pct, {
+        "prev_date": prev_date.isoformat(),
+        "prev": prev_close,
+        "close": today_close,
+    }
+
+
+def day_return(closes, day):
+    """그날 등락률(%) 또는 None. (근거가 필요하면 day_return_detail 사용)"""
+
+    return day_return_detail(closes, day)[0]
 
 
 def judge_round(round_rec, closes_by_symbol, day, now):
     """판정 결과를 돌려줍니다.
 
     {"state": "wait" | "judged" | "void", "results": [...], "note": 안내}
-    results 항목: {"a_pct", "b_pct", "winner": "a" | "b" | "draw" | "void"}
+    results 항목: {"a_pct", "b_pct", "winner": "a" | "b" | "draw" | "void", "a_basis", "b_basis"}
     """
 
     today = now.date()
@@ -153,12 +200,13 @@ def judge_round(round_rec, closes_by_symbol, day, now):
 
         for side in ("a", "b"):
             closes = closes_by_symbol.get(match[side]["symbol"]) or []
-            value = day_return(closes, day)
+            value, basis = day_return_detail(closes, day)
 
             if value is not None:
                 market_open = True
+                value = round(value, PCT_DIGITS)
 
-            pair.append(value)
+            pair.append((value, basis))
 
         pcts.append(pair)
 
@@ -170,15 +218,33 @@ def judge_round(round_rec, closes_by_symbol, day, now):
 
     results = []
 
-    for pa, pb in pcts:
+    for (pa, a_basis), (pb, b_basis) in pcts:
         if pa is None or pb is None:
-            results.append({"a_pct": pa, "b_pct": pb, "winner": "void"})
+            winner = "void"
         elif abs(pa - pb) < DRAW_EPS:
-            results.append({"a_pct": pa, "b_pct": pb, "winner": "draw"})
+            winner = "draw"
         else:
-            results.append({"a_pct": pa, "b_pct": pb, "winner": "a" if pa > pb else "b"})
+            winner = "a" if pa > pb else "b"
+
+        results.append({
+            "a_pct": pa,
+            "b_pct": pb,
+            "winner": winner,
+            "a_basis": a_basis,
+            "b_basis": b_basis,
+        })
 
     return {"state": "judged", "results": results, "note": ""}
+
+
+def rejudge_round(round_rec, closes_by_symbol, day, now):
+    """이미 판정된 라운드를 올바른 종가 데이터로 다시 판정합니다.
+
+    judge_round와 같은 결과 형식을 돌려주며, 저장은 호출하는 쪽에서 합니다.
+    예) rec.update(rejudge_round(rec, closes_by_symbol, day, now)) 후 저장소에 저장
+    """
+
+    return judge_round(round_rec, closes_by_symbol, day, now)
 
 
 # ---------------------------------------------------------------
