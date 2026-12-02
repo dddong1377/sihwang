@@ -26,6 +26,7 @@ try:
     import arena_ui as ui
     import arena_store as store
     import arena_snail
+    import arena_fix
     from weekly_market import candle_closes, fetch_cap_top
 except Exception as exc:
     st.error(f"주식 대결 파일을 불러오지 못했습니다: {type(exc).__name__}: {exc}")
@@ -34,7 +35,8 @@ except Exception as exc:
         f"같은 폴더의 .py 파일: {', '.join(sorted(p.name for p in ROOT.glob('*.py')))}\n"
         f"arena_logic.py 있음: {(ROOT / 'arena_logic.py').is_file()}\n"
         f"arena_store.py 있음: {(ROOT / 'arena_store.py').is_file()}\n"
-        f"arena_ui.py 있음: {(ROOT / 'arena_ui.py').is_file()}",
+        f"arena_ui.py 있음: {(ROOT / 'arena_ui.py').is_file()}\n"
+        f"arena_fix.py 있음: {(ROOT / 'arena_fix.py').is_file()}",
         language="text",
     )
     st.code(traceback.format_exc(), language="text")
@@ -1329,6 +1331,11 @@ def render_admin(data):
                 else:
                     state["arena_admin_msg"] = f"'{acc_target}' 계정을 삭제했습니다."
                     st.rerun()
+
+    st.divider()
+
+    # 판정 점검 · 수정 도구 (종가 확인 / 다시 판정 / 등락률 직접 입력)
+    arena_fix.render_fix_tools(store, logic, candle_closes, now_kst, day_text, judge_pending)
 
     st.divider()
 
