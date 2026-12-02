@@ -148,7 +148,8 @@ def judge_pending(force=False, source="auto"):
     """장마감(15:40) 이후 아직 판정되지 않은 라운드를 판정합니다. 오류 문구를 돌려줍니다.
 
     source
-      "auto"  : 토스 일봉(수정주가 아닌 원래 종가)으로 계산하고, 네이버 금융 값과 대조합니다.
+      "auto"  : 대결일 당일에는 증권사 앱과 같은 '공식 등락률'(네이버 전일비 + 토스 상·하한가 기준가 검증)을 씁니다.
+                그 값을 못 받거나 지난 날짜면 토스 일봉(수정주가 아닌 원래 종가)으로 계산하고, 네이버 금융 값과 대조합니다.
                 두 값의 등락률 차이가 PRICE_TOLERANCE(%p)보다 크면 잘못된 확정을 막기 위해 판정을 보류합니다.
       "toss"  : 토스 원래 종가만 사용 (대조 없이)
       "naver" : 네이버 금융 일별 시세만 사용 (대조 없이)"""
@@ -178,6 +179,7 @@ def judge_pending(force=False, source="auto"):
         names = {}
         closes = {}
         others = {}
+        official = {}
         use_check = source == "auto" and arena_prices.cross_check_possible()
 
         try:
@@ -186,8 +188,21 @@ def judge_pending(force=False, source="auto"):
                     symbol = match[side]["symbol"]
                     names[symbol] = match[side]["name"]
 
-                    if symbol in closes:
+                    if symbol in closes or symbol in official:
                         continue
+
+                    # 대결일 당일 판정: 증권사 앱 기준(전일 KRX 기준가 대비) 공식 등락률을 먼저 씁니다.
+                    # 일봉 종가에는 시간외·대체거래소 체결이 섞일 수 있어서, 기준가를 따로 검증합니다.
+                    if source == "auto" and day == now.date():
+                        off = arena_prices.official_day(symbol, day)
+
+                        if off["status"] != "unavailable":
+                            official[symbol] = off
+
+                            if off["status"] == "ok":
+                                closes[symbol] = [(day - datetime.timedelta(days=1), off["base"]), (day, off["close"])]
+
+                            continue
 
                     if source == "naver":
                         closes[symbol] = arena_prices.closes_naver(symbol)
@@ -201,6 +216,15 @@ def judge_pending(force=False, source="auto"):
                                 others[symbol] = None  # 대조용 값을 못 받으면 대조만 건너뜁니다
         except Exception as error:
             messages.append(f"{day_text(day)} 판정 실패: {str(error)[:150]}")
+            continue
+
+        bad = [f"{names[sym]}: {off['note']}" for sym, off in official.items() if off["status"] == "mismatch"]
+
+        if bad:
+            messages.append(
+                f"{day_text(day)} 판정 보류: 전일 기준가가 출처마다 달라요 ({', '.join(bad)}). "
+                "관리자 탭 '판정 점검·수정'에서 확인하고 등락률을 직접 입력해 주세요."
+            )
             continue
 
         mismatch = []
