@@ -1,7 +1,7 @@
 """arena.py 관리자 탭에 붙이는 판정 점검·수정 도구.
 
-① 종가 데이터 확인: 토스 일봉에서 받아온 최근 종가와 계산된 등락률을 보여 줍니다.
-② 판정 초기화 후 다시 판정: 이미 확정된 라운드를 처음부터 다시 판정합니다.
+① 종가 확인: 토스(원래 종가)와 네이버 금융 값을 나란히 보여 줍니다.
+② 판정 초기화 후 다시 판정: 쓸 종가 출처를 골라 처음부터 다시 판정합니다.
 ③ 등락률 직접 입력: 증권사 앱의 실제 등락률을 넣어 한 대결의 승패를 바로잡습니다.
 
 저장소(arena_store)와 규칙(arena_logic)은 건드리지 않고, 기존 함수만 사용합니다.
@@ -11,8 +11,25 @@ import datetime
 
 import streamlit as st
 
+SOURCES = {
+    "자동 (토스 원래 종가 + 네이버 대조, 다르면 보류)": "auto",
+    "네이버 금융 종가만": "naver",
+    "토스 원래 종가만 (대조 없이)": "toss",
+}
 
-def render_fix_tools(store, logic, candle_closes, now_kst, day_text, judge_pending):
+
+def _pct(logic, closes, day):
+    if not closes:
+        return None
+
+    return logic.day_return(closes, day)
+
+
+def _show(value):
+    return "-" if value is None else f"{value:+.2f}%"
+
+
+def render_fix_tools(store, logic, prices, now_kst, day_text, judge_pending):
     st.markdown("#### 🛠 판정 점검 · 수정")
 
     data = store.load()
@@ -27,41 +44,63 @@ def render_fix_tools(store, logic, candle_closes, now_kst, day_text, judge_pendi
     day = datetime.date.fromisoformat(key)
     state_name = rec.get("state", "open")
 
-    st.caption(f"{day_text(day)} · 상태: {state_name}")
+    st.caption(f"{day_text(day)} · 상태: {state_name}" + (f" · 판정 출처: {rec['source']}" if rec.get("source") else ""))
 
     # -----------------------------------------------------------
-    # ① 종가 데이터 확인
+    # ① 종가 확인 (토스 vs 네이버)
     # -----------------------------------------------------------
     st.markdown("**① 종가 데이터 확인**")
-    st.caption("시세를 지금 다시 불러와, 판정에 쓰이는 종가와 등락률을 보여 줍니다. 증권사 앱의 종가와 비교해 보세요.")
+    st.caption("토스(수정주가 아닌 원래 종가)와 네이버 금융에서 지금 받아온 값을 비교합니다. 증권사 앱의 등락률과도 맞춰 보세요.")
 
-    if st.button("종가 데이터 불러와서 확인", key="fix_check"):
+    if st.button("종가 데이터 불러와서 비교", key="fix_check"):
         rows = []
 
-        try:
-            for index, match in enumerate(rec["matches"]):
-                for side in ("a", "b"):
-                    symbol = match[side]["symbol"]
-                    closes = list(candle_closes(symbol) or [])
-                    pct, basis = logic.day_return_detail(closes, day)
-                    recent = sorted(closes, key=lambda c: c[0])[-3:]
+        for index, match in enumerate(rec["matches"]):
+            for side in ("a", "b"):
+                symbol = match[side]["symbol"]
+                toss_pct = naver_pct = None
+                toss_text = naver_text = ""
 
-                    rows.append({
-                        "대결": index + 1,
-                        "종목": match[side]["name"],
-                        "최근 종가": " / ".join(f"{d.month}/{d.day} {c:,.0f}" for d, c in recent) or "-",
-                        "계산 등락률": "-" if pct is None else f"{pct:+.2f}%",
-                    })
-        except Exception as error:
-            st.error(f"종가 확인 실패: {type(error).__name__}: {str(error)[:150]}")
-        else:
-            st.table(rows)
+                try:
+                    toss_closes = prices.closes_toss(symbol)
+                    toss_pct = _pct(logic, toss_closes, day)
+                    recent = sorted(toss_closes, key=lambda c: c[0])[-2:]
+                    toss_text = " / ".join(f"{d.month}/{d.day} {c:,.0f}" for d, c in recent)
+                except Exception as error:
+                    toss_text = f"오류: {str(error)[:60]}"
+
+                try:
+                    naver_closes = prices.closes_naver(symbol)
+                    naver_pct = _pct(logic, naver_closes, day)
+                    recent = sorted(naver_closes, key=lambda c: c[0])[-2:]
+                    naver_text = " / ".join(f"{d.month}/{d.day} {c:,.0f}" for d, c in recent)
+                except Exception as error:
+                    naver_text = f"오류: {str(error)[:60]}"
+
+                if toss_pct is not None and naver_pct is not None:
+                    diff = "일치" if abs(toss_pct - naver_pct) <= 0.3 else f"차이 {abs(toss_pct - naver_pct):.2f}%p ⚠️"
+                else:
+                    diff = "-"
+
+                rows.append({
+                    "대결": index + 1,
+                    "종목": match[side]["name"],
+                    "토스 종가": toss_text,
+                    "토스 등락률": _show(toss_pct),
+                    "네이버 종가": naver_text,
+                    "네이버 등락률": _show(naver_pct),
+                    "대조": diff,
+                })
+
+        st.table(rows)
 
     # -----------------------------------------------------------
     # ② 처음부터 다시 판정
     # -----------------------------------------------------------
     st.markdown("**② 판정 초기화 후 다시 판정**")
-    st.caption("이 날짜의 결과를 지우고 지금 받아오는 종가로 다시 판정합니다. 종가 데이터가 맞을 때만 쓰세요.")
+    st.caption("이 날짜의 결과를 지우고, 고른 출처의 종가로 다시 판정합니다. 투표 기록은 그대로 유지돼요.")
+
+    label = st.selectbox("판정에 쓸 종가", list(SOURCES), key=f"fix_source_{key}")
 
     if st.button("판정 초기화 후 다시 판정", key="fix_rejudge"):
         def mutate_reset(d):
@@ -72,13 +111,15 @@ def render_fix_tools(store, logic, candle_closes, now_kst, day_text, judge_pendi
                 target["results"] = []
                 target["note"] = ""
                 target.pop("judged_at", None)
+                target.pop("source", None)
+                target.pop("fixed_at", None)
 
         try:
             store.update(mutate_reset)
         except Exception as error:
             st.error(f"저장 실패: {str(error)[:150]}")
         else:
-            message = judge_pending(force=True)
+            message = judge_pending(force=True, source=SOURCES[label])
 
             if message:
                 st.warning(message)
@@ -154,5 +195,5 @@ def render_fix_tools(store, logic, candle_closes, now_kst, day_text, judge_pendi
         if problem:
             st.error(problem)
         else:
-            label = {"a": match["a"]["name"], "b": match["b"]["name"], "draw": "무승부"}[winner]
-            st.success(f"대결 {number} 수정 완료 · 승자: {label}. 다른 탭을 누르면 결과가 반영됩니다.")
+            label_name = {"a": match["a"]["name"], "b": match["b"]["name"], "draw": "무승부"}[winner]
+            st.success(f"대결 {number} 수정 완료 · 승자: {label_name}. 다른 탭을 누르면 결과가 반영됩니다.")
