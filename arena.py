@@ -27,7 +27,8 @@ try:
     import arena_store as store
     import arena_snail
     import arena_fix
-    from weekly_market import candle_closes, fetch_cap_top
+    import arena_prices
+    from weekly_market import fetch_cap_top
 except Exception as exc:
     st.error(f"주식 대결 파일을 불러오지 못했습니다: {type(exc).__name__}: {exc}")
     st.code(
@@ -36,7 +37,8 @@ except Exception as exc:
         f"arena_logic.py 있음: {(ROOT / 'arena_logic.py').is_file()}\n"
         f"arena_store.py 있음: {(ROOT / 'arena_store.py').is_file()}\n"
         f"arena_ui.py 있음: {(ROOT / 'arena_ui.py').is_file()}\n"
-        f"arena_fix.py 있음: {(ROOT / 'arena_fix.py').is_file()}",
+        f"arena_fix.py 있음: {(ROOT / 'arena_fix.py').is_file()}\n"
+        f"arena_prices.py 있음: {(ROOT / 'arena_prices.py').is_file()}",
         language="text",
     )
     st.code(traceback.format_exc(), language="text")
@@ -44,6 +46,9 @@ except Exception as exc:
 
 KST = ZoneInfo("Asia/Seoul")
 WEEKDAYS = "월화수목금토일"
+
+# 토스와 네이버의 등락률 차이가 이보다 크면 판정을 보류합니다(%p).
+PRICE_TOLERANCE = 0.3
 
 DISCLAIMER = (
     "이 게임은 시황 도구 안에서만 진행되는 베타 테스트입니다. 종목 선택·선택 비율·랭킹은 "
@@ -139,8 +144,14 @@ def ensure_round(day):
     return store.load(), ""
 
 
-def judge_pending(force=False):
-    """장마감(15:40) 이후 아직 판정되지 않은 라운드를 토스 일봉 등락률로 판정합니다. 오류 문구를 돌려줍니다."""
+def judge_pending(force=False, source="auto"):
+    """장마감(15:40) 이후 아직 판정되지 않은 라운드를 판정합니다. 오류 문구를 돌려줍니다.
+
+    source
+      "auto"  : 토스 일봉(수정주가 아닌 원래 종가)으로 계산하고, 네이버 금융 값과 대조합니다.
+                두 값의 등락률 차이가 PRICE_TOLERANCE(%p)보다 크면 잘못된 확정을 막기 위해 판정을 보류합니다.
+      "toss"  : 토스 원래 종가만 사용 (대조 없이)
+      "naver" : 네이버 금융 일별 시세만 사용 (대조 없이)"""
 
     state = st.session_state
     now = now_kst()
@@ -164,17 +175,51 @@ def judge_pending(force=False):
         if day > now.date() or (day == now.date() and now.time() < logic.CLOSE_CONFIRM):
             continue
 
+        names = {}
         closes = {}
+        others = {}
+        use_check = source == "auto" and arena_prices.cross_check_possible()
 
         try:
             for match in rec["matches"]:
                 for side in ("a", "b"):
                     symbol = match[side]["symbol"]
+                    names[symbol] = match[side]["name"]
 
-                    if symbol not in closes:
-                        closes[symbol] = candle_closes(symbol)
+                    if symbol in closes:
+                        continue
+
+                    if source == "naver":
+                        closes[symbol] = arena_prices.closes_naver(symbol)
+                    else:
+                        closes[symbol] = arena_prices.closes_toss(symbol)
+
+                        if use_check:
+                            try:
+                                others[symbol] = arena_prices.closes_naver(symbol)
+                            except Exception:
+                                others[symbol] = None  # 대조용 값을 못 받으면 대조만 건너뜁니다
         except Exception as error:
             messages.append(f"{day_text(day)} 판정 실패: {str(error)[:150]}")
+            continue
+
+        mismatch = []
+
+        for symbol, other in others.items():
+            if not other:
+                continue
+
+            p_main = logic.day_return(closes[symbol], day)
+            p_other = logic.day_return(other, day)
+
+            if p_main is not None and p_other is not None and abs(p_main - p_other) > PRICE_TOLERANCE:
+                mismatch.append(f"{names[symbol]} 토스 {p_main:+.2f}% / 네이버 {p_other:+.2f}%")
+
+        if mismatch:
+            messages.append(
+                f"{day_text(day)} 판정 보류: 시세 출처마다 등락률이 달라요 ({', '.join(mismatch)}). "
+                "관리자 탭 '판정 점검·수정'에서 확인해 주세요."
+            )
             continue
 
         result = logic.judge_round(rec, closes, day, now)
@@ -189,6 +234,7 @@ def judge_pending(force=False):
                 target["state"] = result["state"]
                 target["results"] = result["results"]
                 target["note"] = result["note"]
+                target["source"] = source
                 target["judged_at"] = now_kst().isoformat()
 
         try:
@@ -1335,7 +1381,7 @@ def render_admin(data):
     st.divider()
 
     # 판정 점검 · 수정 도구 (종가 확인 / 다시 판정 / 등락률 직접 입력)
-    arena_fix.render_fix_tools(store, logic, candle_closes, now_kst, day_text, judge_pending)
+    arena_fix.render_fix_tools(store, logic, arena_prices, now_kst, day_text, judge_pending)
 
     st.divider()
 
