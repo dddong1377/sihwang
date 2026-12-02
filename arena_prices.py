@@ -12,6 +12,7 @@ weekly_market.py는 고치지 않고 그 안의 함수만 가져다 씁니다.
 
 import datetime
 
+import arena_official as official
 import weekly_market as wm
 
 
@@ -73,3 +74,9 @@ def cross_check_possible():
     """토스와 네이버가 서로 다른 출처일 때만 대조할 수 있습니다."""
 
     return not wm.public_mode()
+
+
+def official_day(symbol, day):
+    """대결일(오늘) 증권사 앱 기준 공식 등락률 (arena_official 참고)."""
+
+    return official.official_day(symbol, day)
