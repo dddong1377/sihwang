@@ -14,6 +14,40 @@ from urllib.parse import quote
 AVATARS = ["🦊", "🐯", "🐻", "🐼", "🐨", "🦁", "🐸", "🐵", "🦄", "🐙", "🦉", "🐧", "🐶", "🐱", "🦖", "🐳"]
 
 
+# 프로필 이모티콘 모음 (내 통계에서 고를 수 있음). 이모티콘은 모음 안에서 한 번씩만 나옵니다.
+AVATAR_GROUPS = {
+    "동물": ["🦊", "🐯", "🐻", "🐼", "🐨", "🦁", "🐸", "🐵", "🦄", "🐙", "🦉", "🐧", "🐶", "🐱", "🦖", "🐳",
+           "🐰", "🐹", "🐷", "🐮", "🦋", "🐢", "🦈", "🐺", "🦅", "🐲", "🦔", "🦦"],
+    "표정": ["😎", "🤩", "🥳", "😏", "🤑", "🤓", "😤", "🥶", "🤠", "😈", "👻", "🤖", "👽", "💀", "🤡", "🥸"],
+    "투자·승부": ["📈", "📉", "💰", "💎", "🚀", "🐂", "🐻‍❄️", "🏆", "🥇", "🎯", "🔥", "⚡", "👑", "💸", "🧠", "🎲"],
+    "스포츠·게임": ["⚽", "🏀", "⚾", "🏈", "🎾", "🏐", "🥊", "🏎️", "🎮", "🕹️", "🎸", "🎧", "🎤", "🎬", "🎨", "🧩"],
+    "음식·자연": ["🍕", "🍔", "🍟", "🍣", "🍜", "🍩", "🍦", "☕", "🍺", "🍀", "🌵", "🌈", "🌙", "⭐", "🌊", "🌸"],
+}
+ALL_AVATARS = {face for group in AVATAR_GROUPS.values() for face in group} | set(AVATARS)
+
+_CHOSEN = {}  # 닉네임 -> 고른 이모티콘 (화면을 그리기 전에 set_avatars로 채웁니다)
+
+
+def set_avatars(users):
+    """저장소의 users에서 고른 이모티콘을 읽어 둡니다. 모음에 없는 값은 무시합니다."""
+
+    _CHOSEN.clear()
+
+    for user in (users or {}).values():
+        face = user.get("avatar")
+
+        if face in ALL_AVATARS and user.get("nick"):
+            _CHOSEN[user["nick"]] = face
+
+
+def face_of(nick):
+    return _CHOSEN.get(nick) or AVATARS[(_hash(nick) >> 8) % len(AVATARS)]
+
+
+def hue_of(nick):
+    return _hash(nick) % 360
+
+
 def esc(value):
     return html.escape(str(value if value is not None else ""), quote=True).replace("$", "&#36;")
 
@@ -23,9 +57,8 @@ def _hash(text):
 
 
 def avatar(nick, size=36):
-    h = _hash(nick)
-    hue = h % 360
-    face = AVATARS[(h >> 8) % len(AVATARS)]
+    hue = hue_of(nick)
+    face = face_of(nick)
 
     return (
         f'<span class="ar-av" style="width:{size}px;height:{size}px;font-size:{int(size * 0.56)}px;'
@@ -329,6 +362,27 @@ filter:drop-shadow(0 3px 0 #5a0f12) drop-shadow(0 0 2px #3a0508);overflow-wrap:a
 """)
 
 CSS = CSS + PZ_CSS
+
+
+PICK_CSS = _compact("""
+[class*="st-key-ar_avpick"]{position:relative;width:92px}
+[class*="st-key-ar_avpick"] button{width:88px!important;height:88px!important;min-height:88px!important;border-radius:28%!important;padding:0!important;
+border:2px solid rgba(255,255,255,.22)!important;box-shadow:0 0 0 3px #1a1a1f,0 6px 18px rgba(0,0,0,.45)}
+[class*="st-key-ar_avpick"] button p,[class*="st-key-ar_avpick"] button div{font-size:46px!important;line-height:1!important}
+[class*="st-key-ar_avpick"] button svg,[class*="st-key-ar_avpick"] [data-testid="stIconMaterial"]{display:none!important}
+[class*="st-key-ar_avpick"]::after{content:"✎";position:absolute;right:-2px;bottom:-2px;width:26px;height:26px;border-radius:50%;background:#ff6a1a;color:#fff;
+font-size:14px;font-weight:900;display:flex;align-items:center;justify-content:center;border:2px solid #1a1a1f;pointer-events:none}
+[data-testid="stPopoverBody"]{background:#17171b!important;border:1px solid #34343a!important;border-radius:16px!important;min-width:min(380px,92vw)}
+[data-testid="stPopoverBody"] button{font-size:26px!important;min-height:52px!important;padding:0!important;background:#202026!important;border:1px solid #34343a!important}
+[data-testid="stPopoverBody"] button:hover{border-color:#ff6a1a!important;background:#2b2118!important}
+[data-testid="stPopoverBody"] button p{font-size:26px!important;line-height:1.1!important}
+[class*="st-key-ar_avreset"] button{font-size:13px!important;min-height:36px!important;color:#b9b9c0!important}
+.ar-prof{display:flex;align-items:center;gap:14px}
+.ar-prof .nm{font-size:clamp(20px,4.4vw,26px);font-weight:900;color:#fff}
+.ar-prof .hint{font-size:12.5px;color:#a3a3ab;margin-top:2px}
+""")
+
+CSS = CSS + PICK_CSS
 
 
 def css_only():
