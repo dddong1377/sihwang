@@ -1086,12 +1086,86 @@ def render_season(data, nick):
     )
 
 
+def save_avatar(nick, face):
+    """고른 프로필 이모티콘을 저장합니다. face가 None이면 자동(닉네임 기반 기본값)으로 되돌립니다."""
+
+    key = store.nick_key(nick)
+
+    def mutate(d):
+        user = d["users"].get(key)
+
+        if not user:
+            return "회원 정보를 찾지 못했습니다."
+
+        if face is None:
+            user.pop("avatar", None)
+        elif face in ui.ALL_AVATARS:
+            user["avatar"] = face
+        else:
+            return "고를 수 없는 이모티콘입니다."
+
+        return ""
+
+    try:
+        return store.update(mutate)
+    except Exception as error:
+        return f"저장 실패: {str(error)[:120]}"
+
+
+def render_profile(nick):
+    """내 통계 맨 위: 프로필 이모티콘. 누르면 이모티콘 모음이 열리고 거기서 고릅니다."""
+
+    hue = ui.hue_of(nick)
+    md(
+        f'<style>[class*="st-key-ar_avpick"] button{{background:linear-gradient(135deg,hsl({hue},62%,52%),'
+        f'hsl({(hue + 40) % 360},62%,30%))!important}}</style>'
+    )
+
+    col_pic, col_name = st.columns([1, 4], vertical_alignment="center")
+
+    with col_pic:
+        with st.container(key="ar_avpick"):
+            with st.popover(ui.face_of(nick)):
+                st.markdown("**프로필 이모티콘 고르기**")
+                tabs = st.tabs(list(ui.AVATAR_GROUPS))
+                picked = None
+
+                for tab, (group, faces) in zip(tabs, ui.AVATAR_GROUPS.items()):
+                    with tab:
+                        for start in range(0, len(faces), 5):
+                            cols = st.columns(5)
+
+                            for col, face in zip(cols, faces[start:start + 5]):
+                                if col.button(face, key=f"avpick_{face}", use_container_width=True):
+                                    picked = face
+
+                with st.container(key="ar_avreset"):
+                    if st.button("기본 이모티콘으로 되돌리기", key="avpick_reset", use_container_width=True):
+                        picked = ""
+
+                if picked is not None:
+                    problem = save_avatar(nick, picked or None)
+
+                    if problem:
+                        st.error(problem)
+                    else:
+                        st.rerun()
+
+    col_name.markdown(
+        f'<div class="ar-prof"><div><div class="nm">{ui.esc(nick)}</div>'
+        f'<div class="hint">프로필 사진을 눌러 이모티콘을 바꿀 수 있어요</div></div></div>',
+        unsafe_allow_html=True,
+    )
+
+
 def render_mystats(data, nick):
     """개인 심화 통계: 연속 기록, 요일·월별 성적, 자주 고른 종목, 소수 의견 적중."""
 
     if not nick:
         st.info("로그인하면 내 통계를 볼 수 있어요. (상단 로그인 · 닉네임 등록)")
         return
+
+    render_profile(nick)
 
     key = store.nick_key(nick)
     now = now_kst()
@@ -1434,12 +1508,15 @@ def main():
     else:
         data, round_error = ensure_round(day)
 
+    ui.set_avatars(data.get("users"))
+
     judged_at = st.session_state.get("arena_judge_at")
     judge_error = judge_pending()
 
     # 판정을 실제로 실행했을 때만(2분 간격) 결과가 바뀌었을 수 있으니 다시 읽음
     if st.session_state.get("arena_judge_at") != judged_at:
         data = store.load()
+        ui.set_avatars(data.get("users"))
 
     # 투표가 열리기 전(예: 장마감 후 저녁)에는 '내일 열려요' 안내 아래에 가장 최근 대결 결과를 계속 보여 줍니다.
     before_open = logic.phase(day, now) == "before" and not st.session_state.get("arena_admin")
