@@ -1,10 +1,10 @@
-"""티어(급수) 표시: 적중률에 따른 엠블럼(내 통계)과 날개 테두리(프로필 사진)를 만듭니다.
+"""티어(급수) 표시: 티어 점수(LP)에 따른 엠블럼(내 통계)과 날개 테두리(프로필 사진)를 만듭니다.
 
 - 이미지는 같은 폴더의 tier_images/ 에 있습니다 (wing_*.webp, emblem_*.webp).
 - 날개 그림은 모두 같은 크기·같은 링 위치로 잘라 두었기 때문에 계산식 하나로 전부 맞습니다.
 - 스트림릿 없이 동작하는 순수 파이썬입니다. 참가자의 티어는 set_tiers 로 한 번 채워 둡니다.
 
-티어를 바꾸고 싶으면 아래 TIERS 의 숫자(최소 적중률 %)만 고치면 됩니다.
+티어 점수의 규칙과 구간은 arena_lp.py 에서 고칠 수 있습니다.
 """
 
 import base64
@@ -12,20 +12,15 @@ import html
 from functools import lru_cache
 from pathlib import Path
 
+import arena_lp as lp
+
 DIR = Path(__file__).resolve().parent / "tier_images"
 
-# (영문 이름, 한글 이름, 이 티어가 되는 최소 적중률 %)  — 아래에서 위로 올라가는 순서
+# (영문 이름, 한글 이름) — 아래에서 위로 올라가는 순서. 시작 점수는 arena_lp.TIER_STARTS
 TIERS = [
-    ("Iron", "아이언", 0),
-    ("Bronze", "브론즈", 40),
-    ("Silver", "실버", 45),
-    ("Gold", "골드", 50),
-    ("Platinum", "플래티넘", 55),
-    ("Emerald", "에메랄드", 60),
-    ("Diamond", "다이아몬드", 65),
-    ("Master", "마스터", 70),
-    ("Grandmaster", "그랜드마스터", 75),
-    ("Challenger", "챌린저", 80),
+    ("Iron", "아이언"), ("Bronze", "브론즈"), ("Silver", "실버"), ("Gold", "골드"), ("Platinum", "플래티넘"),
+    ("Emerald", "에메랄드"), ("Diamond", "다이아몬드"), ("Master", "마스터"), ("Grandmaster", "그랜드마스터"),
+    ("Challenger", "챌린저"),
 ]
 
 DEFAULT_MIN_GAMES = 10
@@ -52,39 +47,53 @@ EXTENT = {
 FIT = 1.06
 
 _TIER = {}  # 닉네임 -> 티어 번호 (0=Iron ... 9=Challenger)
-_STATS = {}  # 닉네임 -> (적중, 전체)  (배치 중인 사람도 포함)
+_STATS = {}  # 닉네임 -> {"hits","total","lp","last_delta","last_day","last_role"} (배치 중인 사람도 포함)
 _MIN = [DEFAULT_MIN_GAMES]
 
 
-def tier_index(hits, total, min_games=DEFAULT_MIN_GAMES):
-    """적중/전체로 티어 번호를 구합니다. 판정된 대결이 min_games 개 미만이면 None(배치 중)."""
+def tier_index(lp_value, total, min_games=DEFAULT_MIN_GAMES):
+    """점수로 티어 번호를 구합니다. 판정된 대결이 min_games 개 미만이면 None(배치 중)."""
 
     if not total or total < min_games:
         return None
 
-    rate = hits / total * 100
-    index = 0
-
-    for i, (_, _, floor) in enumerate(TIERS):
-        if rate >= floor:
-            index = i
-
-    return index
+    return lp.tier_index(lp_value)
 
 
 def set_tiers(rows, min_games=DEFAULT_MIN_GAMES):
-    """rows: [(닉네임, 적중, 전체)]. 화면을 그리기 전에 한 번 호출합니다."""
+    """rows: [(닉네임, 적중, 전체, 점수정보 dict 또는 None)]. 화면을 그리기 전에 한 번 호출합니다."""
 
     _TIER.clear()
     _STATS.clear()
     _MIN[0] = min_games
 
-    for nick, hits, total in rows or []:
-        _STATS[nick] = (hits, total)
-        index = tier_index(hits, total, min_games)
+    for nick, hits, total, info in rows or []:
+        info = info or {}
+        _STATS[nick] = {
+            "hits": hits, "total": total, "lp": info.get("lp", 0),
+            "last_delta": info.get("last_delta", 0), "last_day": info.get("last_day"), "last_role": info.get("last_role"),
+        }
+        index = tier_index(info.get("lp", 0), total, min_games)
 
         if index is not None:
             _TIER[nick] = index
+
+
+def lp_of(nick):
+    return (_STATS.get(nick) or {}).get("lp", 0)
+
+
+def label_of(nick):
+    """'Gold II' 같은 표기. 배치 중이면 '배치 중'."""
+
+    index = _TIER.get(nick)
+
+    if index is None:
+        return "배치 중"
+
+    _, div, _, _ = lp.division(lp_of(nick))
+
+    return f"{TIERS[index][0]} {div}".strip()
 
 
 def tier_of(nick):
@@ -164,7 +173,7 @@ def decorate(inner_html, size, nick):
     if index is None:
         return inner_html
 
-    name, korean, _ = TIERS[index]
+    name, korean = TIERS[index]
     g = _geometry(size)
     top_e, bottom_e, side_e = EXTENT[name]
     v_margin = max(0.0, bottom_e * g["hole"] - g["gap"])  # 아래로 나가는 만큼을 위아래 똑같이 비워 줌
@@ -186,7 +195,7 @@ def profile_css(nick, size=88):
     if index is None:
         return ""
 
-    name, _, _ = TIERS[index]
+    name, _ = TIERS[index]
     uri = _data_uri("wing", name)
 
     if not uri:
@@ -212,28 +221,43 @@ def profile_css(nick, size=88):
 # 내 통계의 엠블럼 카드
 # ---------------------------------------------------------------
 
-def emblem_card(hits, total, min_games=DEFAULT_MIN_GAMES):
-    """엠블럼 + 티어 이름 + 다음 티어까지 남은 적중률. 배치 중이면 안내 문구."""
+ROLE_TEXT = {"first": "우승", "mid": "중간", "last": "꼴찌", "both": "전원 동률"}
 
-    index = tier_index(hits, total, min_games)
+
+def emblem_card(stat, min_games=DEFAULT_MIN_GAMES):
+    """엠블럼 + 'Gold II · 120 LP' + 다음 단계까지 남은 점수 + 최근 변동. 배치 중이면 안내 문구."""
+
+    stat = stat or {}
+    total = stat.get("total", 0)
+    points = stat.get("lp", 0)
+    index = tier_index(points, total, min_games)
 
     if index is None:
         return (
             '<div class="ar-tier"><div>'
             '<div class="tn">배치 중</div>'
-            f'<div class="ts">판정된 대결 <b>{total}</b> / {min_games}개 · {min_games}개부터 티어가 정해져요</div>'
+            f'<div class="ts">판정된 대결 <b>{total}</b> / {min_games}개 · {min_games}개부터 티어가 정해져요'
+            f' (지금 <b>{points}</b> LP)</div>'
             "</div></div>"
         )
 
-    name, korean, _ = TIERS[index]
-    rate = hits / total * 100
+    name, korean = TIERS[index]
     uri = _data_uri("emblem", name)
+    _, div, nxt, kind = lp.division(points)
+    title = f'{html.escape(name)} {div}'.strip()
 
-    if index + 1 < len(TIERS):
-        nxt_name, _, nxt_floor = TIERS[index + 1]
-        sub = f'적중률 <b>{rate:.0f}%</b> · 다음 {nxt_name} 까지 <b>{max(nxt_floor - rate, 0):.1f}%p</b>'
+    if nxt is None:
+        sub = f'<b>{points}</b> LP · 최고 티어예요'
     else:
-        sub = f'적중률 <b>{rate:.0f}%</b> · 최고 티어예요'
+        target = TIERS[index + 1][0] if kind == "tier" else f'{name} {lp.DIVISIONS[lp.DIVISIONS.index(div) + 1]}'
+        sub = f'<b>{points}</b> LP · {html.escape(target)} 까지 <b>{max(nxt - points, 0)}</b> LP'
+
+    delta = stat.get("last_delta") or 0
+    role = ROLE_TEXT.get(stat.get("last_role"), "")
+
+    if stat.get("last_day"):
+        sign = f"+{delta}" if delta > 0 else str(delta)
+        sub += f'<br>최근 {stat["last_day"][5:]} {role} <b>{sign}</b> LP'
 
     ladder = "".join(
         f'<i class="{"cur" if i == index else ("on" if i < index else "")}"></i>' for i in range(len(TIERS))
@@ -241,14 +265,12 @@ def emblem_card(hits, total, min_games=DEFAULT_MIN_GAMES):
     emb = f'<div class="ar-emb" style="background-image:url(\'{uri}\')"></div>' if uri else ""
 
     return (
-        f'<div class="ar-tier">{emb}<div><div class="tn">{html.escape(name)}<small>{html.escape(korean)}</small></div>'
+        f'<div class="ar-tier">{emb}<div><div class="tn">{title}<small>{html.escape(korean)}</small></div>'
         f'<div class="ts">{sub}</div><div class="ar-ladder">{ladder}</div></div></div>'
     )
 
 
 def emblem_for(nick):
-    """닉네임의 엠블럼 카드 (set_tiers 로 채워 둔 적중 기록을 씁니다)."""
+    """닉네임의 엠블럼 카드 (set_tiers 로 채워 둔 기록을 씁니다)."""
 
-    hits, total = _STATS.get(nick, (0, 0))
-
-    return emblem_card(hits, total, _MIN[0])
+    return emblem_card(_STATS.get(nick), _MIN[0])
