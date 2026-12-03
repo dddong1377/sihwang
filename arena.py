@@ -26,6 +26,7 @@ try:
     import arena_ui as ui
     import arena_store as store
     import arena_snail
+    import arena_tier as tier
     import arena_fix
     import arena_prices
     from weekly_market import fetch_cap_top
@@ -37,6 +38,7 @@ except Exception as exc:
         f"arena_logic.py 있음: {(ROOT / 'arena_logic.py').is_file()}\n"
         f"arena_store.py 있음: {(ROOT / 'arena_store.py').is_file()}\n"
         f"arena_ui.py 있음: {(ROOT / 'arena_ui.py').is_file()}\n"
+        f"arena_tier.py 있음: {(ROOT / 'arena_tier.py').is_file()}\n"
         f"arena_fix.py 있음: {(ROOT / 'arena_fix.py').is_file()}\n"
         f"arena_prices.py 있음: {(ROOT / 'arena_prices.py').is_file()}",
         language="text",
@@ -1112,16 +1114,35 @@ def save_avatar(nick, face):
         return f"저장 실패: {str(error)[:120]}"
 
 
+def apply_tiers(data):
+    """누적 적중률로 참가자별 티어를 계산해 둡니다. (엠블럼·날개 테두리가 이 값을 씁니다)"""
+
+    try:
+        stats = logic.user_stats(data)
+        rows = []
+
+        for key, user in (data.get("users") or {}).items():
+            stat = stats.get(key)
+
+            if stat and user.get("nick"):
+                rows.append((user["nick"], stat["hits"], stat["total"]))
+
+        tier.set_tiers(rows, logic.MIN_RANKED["all"])
+    except Exception:
+        tier.set_tiers([], tier.DEFAULT_MIN_GAMES)
+
+
 def render_profile(nick):
-    """내 통계 맨 위: 프로필 이모티콘. 누르면 이모티콘 모음이 열리고 거기서 고릅니다."""
+    """내 통계 맨 위: 프로필 이모티콘(티어 날개 테두리) + 티어 엠블럼. 누르면 이모티콘 모음이 열리고 거기서 고릅니다."""
 
     hue = ui.hue_of(nick)
     md(
         f'<style>[class*="st-key-ar_avpick"] button{{background:linear-gradient(135deg,hsl({hue},62%,52%),'
         f'hsl({(hue + 40) % 360},62%,30%))!important}}</style>'
     )
+    md(tier.profile_css(nick, 88))
 
-    col_pic, col_name = st.columns([1, 4], vertical_alignment="center")
+    col_pic, col_name, col_tier = st.columns([2, 3, 3], vertical_alignment="center")
 
     with col_pic:
         with st.container(key="ar_avpick"):
@@ -1156,6 +1177,8 @@ def render_profile(nick):
         f'<div class="hint">프로필 사진을 눌러 이모티콘을 바꿀 수 있어요</div></div></div>',
         unsafe_allow_html=True,
     )
+
+    col_tier.markdown(tier.emblem_for(nick), unsafe_allow_html=True)
 
 
 def render_mystats(data, nick):
@@ -1509,6 +1532,7 @@ def main():
         data, round_error = ensure_round(day)
 
     ui.set_avatars(data.get("users"))
+    apply_tiers(data)
 
     judged_at = st.session_state.get("arena_judge_at")
     judge_error = judge_pending()
@@ -1517,6 +1541,10 @@ def main():
     if st.session_state.get("arena_judge_at") != judged_at:
         data = store.load()
         ui.set_avatars(data.get("users"))
+        apply_tiers(data)
+
+    # 티어 날개 그림(지금 참가자들이 가진 티어 것만)
+    md(tier.css())
 
     # 투표가 열리기 전(예: 장마감 후 저녁)에는 '내일 열려요' 안내 아래에 가장 최근 대결 결과를 계속 보여 줍니다.
     before_open = logic.phase(day, now) == "before" and not st.session_state.get("arena_admin")
