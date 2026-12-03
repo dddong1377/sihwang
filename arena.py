@@ -28,6 +28,7 @@ try:
     import arena_snail
     import arena_tier as tier
     import arena_lp
+    import arena_info
     import arena_fix
     import arena_prices
     from weekly_market import fetch_cap_top
@@ -630,6 +631,22 @@ def render_play(data, nick, day, error):
 
         return f"{share[side] / total * 100:.0f}%" if total else "0%"
 
+    try:
+        infos = stock_infos(
+            tuple((m[side]["symbol"], m[side]["name"]) for m in matches for side in ("a", "b")),
+            now.date().isoformat(),
+        )
+    except Exception:
+        infos = {}
+
+    def hover(symbol, name, index):
+        """종목 위에 마우스를 올리면 뜨는 정보 창 HTML (왼쪽 열은 오른쪽으로, 오른쪽 열은 왼쪽으로 펼침)."""
+
+        info = infos.get(symbol) or {"name": name, "symbol": symbol, "url": arena_info.toss_url(symbol), "cap": "",
+                                     "day_pct": None, "week_pct": None, "disclosures": [], "news": []}
+
+        return arena_info.popup(info, "r" if index < (count + 1) // 2 else "l")
+
     def draw_card(index):
         match = matches[index]
         result = results[index] if index < len(results) else None
@@ -642,38 +659,43 @@ def render_play(data, nick, day, error):
                 name = match[side]["name"]
                 pct = share_text(index, side)
 
-                if can_vote:
-                    chosen = draft[index] == side
-                    label = ("✓ " if chosen else "") + name + (f"   ·   {pct}" if pct else "")
-
-                    if st.button(
-                        label,
-                        key=f"arena_btn_{key}_{index}_{side}",
-                        type="primary" if chosen else "secondary",
-                        use_container_width=True,
-                    ):
-                        draft[index] = None if chosen else side
-                        state[draft_key] = draft
-                        rerun_board()
-                else:
-                    row_state, mark, extra = "", "", ""
-                    my = saved[index]
-
-                    if winner in ("a", "b"):
-                        row_state = "win" if side == winner else "lose"
-                        value = result.get(f"{side}_pct")
-                        extra = "" if value is None else f"{value:+.2f}%"
-
-                        if my == side:
-                            mark = "✅" if winner == side else "❌"
-                    elif my == side:
-                        row_state = "pick"
-                        mark = "👈"
-
-                    md(ui.frag(ui.team_row(name, row_state, pct, mark, extra)))
+                with st.container(key=f"arena_hv_{key}_{index}_{side}"):
+                    md(hover(match[side]["symbol"], name, index))
+                    draw_side(index, side, match, name, pct, result, winner)
 
                 if side == "a":
                     md(ui.frag(ui.vs_chip()))
+
+    def draw_side(index, side, match, name, pct, result, winner):
+        if can_vote:
+            chosen = draft[index] == side
+            label = ("✓ " if chosen else "") + name + (f"   ·   {pct}" if pct else "")
+
+            if st.button(
+                label,
+                key=f"arena_btn_{key}_{index}_{side}",
+                type="primary" if chosen else "secondary",
+                use_container_width=True,
+            ):
+                draft[index] = None if chosen else side
+                state[draft_key] = draft
+                rerun_board()
+        else:
+            row_state, mark, extra = "", "", ""
+            my = saved[index]
+
+            if winner in ("a", "b"):
+                row_state = "win" if side == winner else "lose"
+                value = result.get(f"{side}_pct")
+                extra = "" if value is None else f"{value:+.2f}%"
+
+                if my == side:
+                    mark = "✅" if winner == side else "❌"
+            elif my == side:
+                row_state = "pick"
+                mark = "👈"
+
+            md(ui.frag(ui.team_row(name, row_state, pct, mark, extra)))
 
     # 가운데 안내 패널
     picked = sum(1 for c in draft if c)
@@ -931,6 +953,13 @@ def render_board(key, entries, rows, headers, title, sub, nick, note=""):
     show_all = len(rows) > 10 and st.toggle("전체 보기", key=f"arena_all_{key}")
 
     md(ui.frag(ui.top_table(title, sub, headers, rows if show_all else rows[:10], mine=nick)))
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def stock_infos(pairs, today_text):
+    """대결 종목 정보 카드 데이터 (10분 캐시). pairs: ((종목코드, 이름), ...)"""
+
+    return arena_info.fetch_many(list(pairs), datetime.date.fromisoformat(today_text))
 
 
 def render_lp_board(data, nick, minimum):
@@ -1626,6 +1655,7 @@ def main():
 
     # 티어 날개 그림(지금 참가자들이 가진 티어 것만)
     md(tier.css())
+    md(f"<style>{arena_info.CSS}</style>")
 
     # 투표가 열리기 전(예: 장마감 후 저녁)에는 '내일 열려요' 안내 아래에 가장 최근 대결 결과를 계속 보여 줍니다.
     before_open = logic.phase(day, now) == "before" and not st.session_state.get("arena_admin")
