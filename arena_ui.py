@@ -368,11 +368,14 @@ CSS = CSS + PZ_CSS
 
 
 PICK_CSS = _compact("""
-[class*="st-key-ar_avpick"]{position:relative;width:92px}
+[class*="st-key-ar_avpick"]{position:relative;width:88px;height:88px}
+[class*="st-key-ar_avpick"]>div,[class*="st-key-ar_avpick"] [data-testid="stPopover"]{width:88px!important;height:88px!important;margin:0!important;padding:0!important}
 [class*="st-key-ar_avpick"] button{width:88px!important;height:88px!important;min-height:88px!important;border-radius:28%!important;padding:0!important;
 border:2px solid rgba(255,255,255,.22)!important;box-shadow:0 0 0 3px #1a1a1f,0 6px 18px rgba(0,0,0,.45)}
 [class*="st-key-ar_avpick"] button p,[class*="st-key-ar_avpick"] button div{font-size:46px!important;line-height:1!important}
-[class*="st-key-ar_avpick"] button svg,[class*="st-key-ar_avpick"] [data-testid="stIconMaterial"]{display:none!important}
+[class*="st-key-ar_avpick"] button svg,[class*="st-key-ar_avpick"] [data-testid="stIconMaterial"],[class*="st-key-ar_avpick"] button [aria-hidden="true"]{display:none!important}
+[class*="st-key-ar_avpick"] button{display:flex!important;align-items:center!important;justify-content:center!important;gap:0!important}
+[class*="st-key-ar_avpick"] button>div{width:auto!important;margin:0!important;padding:0!important;justify-content:center!important}
 [class*="st-key-ar_avpick"]::after{content:"✎";position:absolute;right:-2px;bottom:-2px;width:26px;height:26px;border-radius:50%;background:#ff6a1a;color:#fff;
 font-size:14px;font-weight:900;display:flex;align-items:center;justify-content:center;border:2px solid #1a1a1f;pointer-events:none}
 [data-testid="stPopoverBody"]{background:#17171b!important;border:1px solid #34343a!important;border-radius:16px!important;min-width:min(380px,92vw)}
