@@ -193,6 +193,15 @@ def judge_pending(force=False, source="auto"):
                     if symbol in closes or symbol in official:
                         continue
 
+                    # 이미 공식 값을 확인해 저장해 둔 날짜(지난 날 다시 판정)는 그 값을 그대로 씁니다.
+                    saved = (rec.get("official") or {}).get(symbol)
+
+                    if source == "auto" and day < now.date() and saved and saved.get("base") and saved.get("close"):
+                        official[symbol] = {"status": "ok", "base": saved["base"], "close": saved["close"],
+                                            "pct": saved.get("pct"), "source": saved.get("source", "저장된 공식 값"), "note": ""}
+                        closes[symbol] = [(day - datetime.timedelta(days=1), saved["base"]), (day, saved["close"])]
+                        continue
+
                     # 대결일 당일 판정: 증권사 앱 기준(전일 KRX 기준가 대비) 공식 등락률을 먼저 씁니다.
                     # 일봉 종가에는 시간외·대체거래소 체결이 섞일 수 있어서, 기준가를 따로 검증합니다.
                     if source == "auto" and day == now.date():
@@ -250,6 +259,12 @@ def judge_pending(force=False, source="auto"):
 
         result = logic.judge_round(rec, closes, day, now)
 
+        official_ok = {
+            sym: {"base": off["base"], "close": off["close"], "pct": round(off["pct"], 4) if off.get("pct") is not None else None,
+                  "source": off["source"]}
+            for sym, off in official.items() if off["status"] == "ok"
+        }
+
         if result["state"] == "wait":
             continue
 
@@ -262,6 +277,10 @@ def judge_pending(force=False, source="auto"):
                 target["note"] = result["note"]
                 target["source"] = source
                 target["judged_at"] = now_kst().isoformat()
+
+                # 확정에 쓴 공식 기준가·종가를 남겨 둡니다. (나중에 다시 판정해도 같은 값, 출처가 바뀌지 않게)
+                if official_ok:
+                    target["official"] = official_ok
 
         try:
             store.update(mutate)
