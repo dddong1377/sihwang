@@ -9,6 +9,7 @@ import hashlib
 import html
 import math
 import re
+import arena_tier as tier
 from urllib.parse import quote
 
 AVATARS = ["🦊", "🐯", "🐻", "🐼", "🐨", "🦁", "🐸", "🐵", "🦄", "🐙", "🦉", "🐧", "🐶", "🐱", "🦖", "🐳"]
@@ -60,10 +61,12 @@ def avatar(nick, size=36):
     hue = hue_of(nick)
     face = face_of(nick)
 
-    return (
+    inner = (
         f'<span class="ar-av" style="width:{size}px;height:{size}px;font-size:{int(size * 0.56)}px;'
         f'background:linear-gradient(135deg,hsl({hue},62%,52%),hsl({(hue + 40) % 360},62%,30%))">{face}</span>'
     )
+
+    return tier.decorate(inner, size, nick)
 
 
 def _compact(text):
@@ -565,7 +568,7 @@ def top_table(title, sub, headers, rows, mine=None, start=1):
 
     for offset, row in enumerate(rows):
         rank = start + offset
-        cells = [f'<span class="rk">#{rank:03d}</span>', f'<span class="who">{avatar(row["nick"], 30)}<span class="t">{esc(row["nick"])}</span></span>']
+        cells = [f'<span class="rk">#{rank:03d}</span>', f'<span class="who">{avatar(row["nick"], 34)}<span class="t">{esc(row["nick"])}</span></span>']
         tones = row.get("tone") or [None] * extra
 
         for index in range(extra):
