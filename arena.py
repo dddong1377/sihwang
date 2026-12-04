@@ -955,11 +955,13 @@ def render_board(key, entries, rows, headers, title, sub, nick, note=""):
     md(ui.frag(ui.top_table(title, sub, headers, rows if show_all else rows[:10], mine=nick)))
 
 
-DIAG_HTML = """
+DIAG_HTML = r"""
 <div id="d" style="font:13px/1.7 monospace;color:#eee;background:#16161a;border:1px solid #34343a;border-radius:10px;padding:10px 14px;white-space:pre-wrap"></div>
 <script>
 (function(){
   var out=[], P=window.parent, D=null;
+  var box=document.getElementById("d");
+  try{
   try{D=P.document}catch(e){out.push("부모 문서 접근 불가: "+e)}
   function q(x){try{return matchMedia(x).matches}catch(e){return "오류"}}
   out.push("hover:none = "+q("(hover:none)")+"   any-hover:none = "+q("(any-hover:none)"));
@@ -974,7 +976,8 @@ DIAG_HTML = """
     if(pop){var r=pop.getBoundingClientRect();out.push("첫 창 위치/크기 = "+Math.round(r.left)+","+Math.round(r.top)+" / "+Math.round(r.width)+"x"+Math.round(r.height)+" (숨김 상태면 0x0)")}
   }
   out.push("브라우저 = "+navigator.userAgent);
-  document.getElementById("d").textContent=out.join("\n");
+  box.textContent=out.join("\n");
+  }catch(e){box.textContent="진단 오류: "+e}
 })();
 </script>
 """
