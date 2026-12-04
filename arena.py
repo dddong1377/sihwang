@@ -1026,7 +1026,10 @@ def render_lp_board(data, nick, minimum):
         st.caption("이번 달 판정된 대결에 참여한 참가자부터 순위에 들어갑니다.")
 
     if not tier._SEASON["placed"]:
-        st.caption(f"🎓 이번 달 배치고사 {arena_lp.placement_text(today)} 진행 중 · 이 기간 얻는 점수는 2배 · 끝나면 티어가 공개돼요")
+        if tier._SEASON["preview"]:
+            st.caption(f"🎓 이번 달 배치고사 {arena_lp.placement_text(today)} 진행 중 · 이 기간 얻는 점수는 2배 · 이번 달은 테스트라 티어를 미리 보여 드려요")
+        else:
+            st.caption(f"🎓 이번 달 배치고사 {arena_lp.placement_text(today)} 진행 중 · 이 기간 얻는 점수는 2배 · 끝나면 티어가 공개돼요")
 
     with st.expander("티어 점수(LP)는 어떻게 오르내리나요?"):
         st.markdown(
@@ -1036,7 +1039,7 @@ def render_lp_board(data, nick, minimum):
             f"- **MMR**(숨은 실력): 최근 {arena_lp.MMR_WINDOW}일 적중률이 높을수록 오를 때 더 오르고 내릴 때 덜 내려가요. 낮으면 반대예요 (배율 ×0.5 ~ ×1.5)\n"
             f"- **배치고사**: 매달 첫 번째 월~금(이번 달 {arena_lp.placement_text(today)}) 동안은 얻는 점수가 ×{arena_lp.PLACEMENT_BONUS}\n"
             f"- **매달 초기화**: 점수는 매달 0(실버 IV)에서 다시 시작하고 MMR 은 이어져요. 실버 IV 아래로는 내려가지 않아요\n"
-            f"- 배치고사가 끝나고 그 달 {arena_lp.MIN_DAYS}일 이상 참여하면 티어가 공개돼요\n"
+            f"- 배치고사가 끝나고 그 달 {arena_lp.MIN_DAYS}일 이상 참여하면 티어가 공개돼요 (12월만 테스트로 배치고사 중에도 보여요)\n"
             "- 투표하지 않은 날은 점수가 변하지 않아요 · 🐌 달팽이 레이스는 점수와 무관해요"
         )
 
@@ -1259,7 +1262,10 @@ def apply_tiers(data):
             if user.get("nick"):
                 rows.append((user["nick"], points.get(user["nick"])))
 
-        tier.set_tiers(rows, {"placed": arena_lp.placement_over(data, today), "text": arena_lp.placement_text(today)})
+        tier.set_tiers(rows, {
+            "placed": arena_lp.placement_over(data, today), "text": arena_lp.placement_text(today),
+            "preview": arena_lp.preview(today),
+        })
     except Exception:
         tier.set_tiers([], None)
 
