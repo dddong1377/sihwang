@@ -1,4 +1,4 @@
-"""티어(급수) 표시: 티어 점수(LP)에 따른 엠블럼(내 통계)과 날개 테두리(프로필 사진)를 만듭니다.
+"""티어(급수) 표시: 이번 달 티어 점수(LP)에 따른 엠블럼(내 통계)과 날개 테두리(프로필 사진)를 만듭니다.
 
 - 이미지는 같은 폴더의 tier_images/ 에 있습니다 (wing_*.webp, emblem_*.webp).
 - 날개 그림은 모두 같은 크기·같은 링 위치로 잘라 두었기 때문에 계산식 하나로 전부 맞습니다.
@@ -16,11 +16,10 @@ import arena_lp as lp
 
 DIR = Path(__file__).resolve().parent / "tier_images"
 
-# (영문 이름, 한글 이름) — 아래에서 위로 올라가는 순서. 시작 점수는 arena_lp.TIER_STARTS
+# (영문 이름, 한글 이름) — 아래에서 위로 올라가는 순서. 시작 점수는 arena_lp.TIER_STARTS (Silver 가 바닥)
 TIERS = [
-    ("Iron", "아이언"), ("Bronze", "브론즈"), ("Silver", "실버"), ("Gold", "골드"), ("Platinum", "플래티넘"),
-    ("Emerald", "에메랄드"), ("Diamond", "다이아몬드"), ("Master", "마스터"), ("Grandmaster", "그랜드마스터"),
-    ("Challenger", "챌린저"),
+    ("Silver", "실버"), ("Gold", "골드"), ("Platinum", "플래티넘"), ("Emerald", "에메랄드"),
+    ("Diamond", "다이아몬드"), ("Master", "마스터"), ("Grandmaster", "그랜드마스터"), ("Challenger", "챌린저"),
 ]
 
 DEFAULT_MIN_GAMES = 10
@@ -46,37 +45,27 @@ EXTENT = {
 # 프로필 사진은 링 구멍보다 이만큼 크게 그려서, 가장자리가 링 밑에 가려지게 합니다.
 FIT = 1.06
 
-_TIER = {}  # 닉네임 -> 티어 번호 (0=Iron ... 9=Challenger)
-_STATS = {}  # 닉네임 -> {"hits","total","lp","last_delta","last_day","last_role"} (배치 중인 사람도 포함)
-_MIN = [DEFAULT_MIN_GAMES]
+_TIER = {}  # 닉네임 -> 티어 번호 (0=Silver ... 7=Challenger). 배치 중인 사람은 없음
+_STATS = {}  # 닉네임 -> {"lp","mmr","days","last_delta","last_day","last_hits","last_counted","last_placement"}
+_SEASON = {"placed": False, "text": "", "min_days": lp.MIN_DAYS}
 
 
-def tier_index(lp_value, total, min_games=DEFAULT_MIN_GAMES):
-    """점수로 티어 번호를 구합니다. 판정된 대결이 min_games 개 미만이면 None(배치 중)."""
+def set_tiers(rows, season=None):
+    """rows: [(닉네임, 이번 달 점수 정보 dict 또는 None)]. season: {"placed": 배치고사 종료 여부, "text": '12/7~12/11'}.
 
-    if not total or total < min_games:
-        return None
-
-    return lp.tier_index(lp_value)
-
-
-def set_tiers(rows, min_games=DEFAULT_MIN_GAMES):
-    """rows: [(닉네임, 적중, 전체, 점수정보 dict 또는 None)]. 화면을 그리기 전에 한 번 호출합니다."""
+    배치고사가 끝났고 이번 달 MIN_DAYS 일 이상 참여한 사람만 티어가 정해집니다. 화면을 그리기 전에 한 번 호출합니다."""
 
     _TIER.clear()
     _STATS.clear()
-    _MIN[0] = min_games
+    _SEASON.update({"placed": False, "text": "", "min_days": lp.MIN_DAYS})
+    _SEASON.update(season or {})
 
-    for nick, hits, total, info in rows or []:
+    for nick, info in rows or []:
         info = info or {}
-        _STATS[nick] = {
-            "hits": hits, "total": total, "lp": info.get("lp", 0),
-            "last_delta": info.get("last_delta", 0), "last_day": info.get("last_day"), "last_role": info.get("last_role"),
-        }
-        index = tier_index(info.get("lp", 0), total, min_games)
+        _STATS[nick] = info
 
-        if index is not None:
-            _TIER[nick] = index
+        if _SEASON["placed"] and info.get("days", 0) >= _SEASON["min_days"]:
+            _TIER[nick] = lp.tier_index(info.get("lp", 0))
 
 
 def lp_of(nick):
@@ -221,24 +210,25 @@ def profile_css(nick, size=88):
 # 내 통계의 엠블럼 카드
 # ---------------------------------------------------------------
 
-ROLE_TEXT = {"first": "우승", "mid": "중간", "last": "꼴찌", "both": "전원 동률"}
+def emblem_card(nick):
+    """엠블럼 + 'Gold II · 120 LP' + 다음 단계까지 남은 점수 + MMR·최근 변동. 배치 중이면 안내 문구."""
 
-
-def emblem_card(stat, min_games=DEFAULT_MIN_GAMES):
-    """엠블럼 + 'Gold II · 120 LP' + 다음 단계까지 남은 점수 + 최근 변동. 배치 중이면 안내 문구."""
-
-    stat = stat or {}
-    total = stat.get("total", 0)
+    stat = _STATS.get(nick) or {}
     points = stat.get("lp", 0)
-    index = tier_index(points, total, min_games)
+    index = _TIER.get(nick)
 
     if index is None:
+        if not _SEASON["placed"]:
+            why = f'이번 달 배치고사 <b>{html.escape(_SEASON["text"])}</b> 가 끝나면 티어가 정해져요 (이 기간 얻는 점수 2배)'
+        else:
+            why = f'이번 달 <b>{lp.MIN_DAYS}</b>일 이상 참여하면 티어가 정해져요 (지금 <b>{stat.get("days", 0)}</b>일)'
+
         return (
             '<div class="ar-tier"><div>'
             '<div class="tn">배치 중</div>'
-            f'<div class="ts">판정된 대결 <b>{total}</b> / {min_games}개 · {min_games}개부터 티어가 정해져요'
-            f' (지금 <b>{points}</b> LP)</div>'
-            "</div></div>"
+            f'<div class="ts">{why}<br>지금 <b>{points}</b> LP'
+            + (f' · MMR <b>{stat["mmr"]}</b>' if stat.get("mmr") else "")
+            + "</div></div></div>"
         )
 
     name, korean = TIERS[index]
@@ -252,12 +242,13 @@ def emblem_card(stat, min_games=DEFAULT_MIN_GAMES):
         target = TIERS[index + 1][0] if kind == "tier" else f'{name} {lp.DIVISIONS[lp.DIVISIONS.index(div) + 1]}'
         sub = f'<b>{points}</b> LP · {html.escape(target)} 까지 <b>{max(nxt - points, 0)}</b> LP'
 
-    delta = stat.get("last_delta") or 0
-    role = ROLE_TEXT.get(stat.get("last_role"), "")
+    sub += f' · MMR <b>{stat.get("mmr", 1000)}</b>'
 
     if stat.get("last_day"):
+        delta = stat.get("last_delta") or 0
         sign = f"+{delta}" if delta > 0 else str(delta)
-        sub += f'<br>최근 {stat["last_day"][5:]} {role} <b>{sign}</b> LP'
+        tag = " (배치 2배)" if stat.get("last_placement") and delta > 0 else ""
+        sub += f'<br>최근 {stat["last_day"][5:]} {stat.get("last_hits", 0)}/{stat.get("last_counted", 0)} 적중 <b>{sign}</b> LP{tag}'
 
     ladder = "".join(
         f'<i class="{"cur" if i == index else ("on" if i < index else "")}"></i>' for i in range(len(TIERS))
@@ -273,4 +264,4 @@ def emblem_card(stat, min_games=DEFAULT_MIN_GAMES):
 def emblem_for(nick):
     """닉네임의 엠블럼 카드 (set_tiers 로 채워 둔 기록을 씁니다)."""
 
-    return emblem_card(_STATS.get(nick), _MIN[0])
+    return emblem_card(nick)
