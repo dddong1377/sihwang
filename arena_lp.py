@@ -178,6 +178,7 @@ def replay(data, day_standings, today):
             if entry["placed_days"] < MIN_DAYS:
                 entry["lp"] = 0
                 entry["forfeit"] = True
+                entry.pop("last_day", None)   # 없어진 배치 점수가 '최근 결과'로 남지 않게
 
     for day in sorted(data["rounds"]):
         if day < LP_START_DAY or day > today.isoformat():
