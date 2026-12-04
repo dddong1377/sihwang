@@ -64,10 +64,9 @@ def set_tiers(rows, season=None):
         info = info or {}
         _STATS[nick] = info
 
-        if _SEASON["preview"]:   # 테스트 달: 배치고사 중에도, 아직 참여 기록이 없어도 바로 티어 표시 (처음은 Silver IV)
-            shown = True
-        else:
-            shown = _SEASON["placed"] and info.get("days", 0) >= _SEASON["min_days"]
+        # 배치고사가 끝나면 모두 티어가 있습니다 (기록이 없거나 조건을 못 채운 사람은 Silver IV 부터)
+        # 테스트 달(preview)은 배치고사 중에도 미리 보여 줍니다
+        shown = _SEASON["preview"] or _SEASON["placed"]
 
         if shown:
             _TIER[nick] = lp.tier_index(info.get("lp", 0))
@@ -223,10 +222,8 @@ def emblem_card(nick):
     index = _TIER.get(nick)
 
     if index is None:
-        if not _SEASON["placed"]:
-            why = f'이번 달 배치고사 <b>{html.escape(_SEASON["text"])}</b> 가 끝나면 티어가 정해져요 (이 기간 얻는 점수 2배)'
-        else:
-            why = f'이번 달 <b>{lp.MIN_DAYS}</b>일 이상 참여하면 티어가 정해져요 (지금 <b>{stat.get("days", 0)}</b>일)'
+        why = (f'이번 달 배치고사 <b>{html.escape(_SEASON["text"])}</b> 가 끝나면 티어가 정해져요 (이 기간 얻는 점수 2배) · '
+               f'<b>{lp.MIN_DAYS}</b>일 이상 참여해야 점수가 인정돼요 (지금 <b>{stat.get("placed_days", 0)}</b>일)')
 
         return (
             '<div class="ar-tier"><div>'
@@ -249,7 +246,9 @@ def emblem_card(nick):
 
     sub += f' · MMR <b>{stat.get("mmr", 1000)}</b>'
 
-    if stat.get("last_day"):
+    if stat.get("forfeit"):
+        sub += f'<br>배치고사 {lp.MIN_DAYS}일 미만 참여 → 실버 IV 부터 시작했어요'
+    elif stat.get("last_day"):
         delta = stat.get("last_delta") or 0
         sign = f"+{delta}" if delta > 0 else str(delta)
         tag = " (배치 2배)" if stat.get("last_placement") and delta > 0 else ""
