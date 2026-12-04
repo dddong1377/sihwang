@@ -64,8 +64,8 @@ def set_tiers(rows, season=None):
         info = info or {}
         _STATS[nick] = info
 
-        if _SEASON["preview"]:   # 테스트 달: 배치고사 중에도 참여했다면 바로 티어 표시
-            shown = info.get("days", 0) >= 1
+        if _SEASON["preview"]:   # 테스트 달: 배치고사 중에도, 아직 참여 기록이 없어도 바로 티어 표시 (처음은 Silver IV)
+            shown = True
         else:
             shown = _SEASON["placed"] and info.get("days", 0) >= _SEASON["min_days"]
 
