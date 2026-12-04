@@ -955,6 +955,46 @@ def render_board(key, entries, rows, headers, title, sub, nick, note=""):
     md(ui.frag(ui.top_table(title, sub, headers, rows if show_all else rows[:10], mine=nick)))
 
 
+DIAG_HTML = """
+<div id="d" style="font:13px/1.7 monospace;color:#eee;background:#16161a;border:1px solid #34343a;border-radius:10px;padding:10px 14px;white-space:pre-wrap"></div>
+<script>
+(function(){
+  var out=[], P=window.parent, D=null;
+  try{D=P.document}catch(e){out.push("부모 문서 접근 불가: "+e)}
+  function q(x){try{return matchMedia(x).matches}catch(e){return "오류"}}
+  out.push("hover:none = "+q("(hover:none)")+"   any-hover:none = "+q("(any-hover:none)"));
+  out.push("pointer:coarse = "+q("(pointer:coarse)")+"   any-pointer:coarse = "+q("(any-pointer:coarse)"));
+  out.push("터치 지점 수 = "+(navigator.maxTouchPoints||0));
+  out.push("창 너비 = "+(P.innerWidth||innerWidth)+"px   배율 = "+(P.devicePixelRatio||devicePixelRatio));
+  try{out.push(":has 지원 = "+CSS.supports("selector(:has(a))"))}catch(e){out.push(":has 지원 = 모름")}
+  if(D){
+    out.push("정보 창(.ar-pop) 개수 = "+D.querySelectorAll(".ar-pop").length+"  (정상 10)");
+    out.push("종목 컨테이너 개수 = "+D.querySelectorAll('[class*="st-key-arena_hv"]').length+"  (정상 10)");
+    var pop=D.querySelector(".ar-pop");
+    if(pop){var r=pop.getBoundingClientRect();out.push("첫 창 위치/크기 = "+Math.round(r.left)+","+Math.round(r.top)+" / "+Math.round(r.width)+"x"+Math.round(r.height)+" (숨김 상태면 0x0)")}
+  }
+  out.push("브라우저 = "+navigator.userAgent);
+  document.getElementById("d").textContent=out.join("\n");
+})();
+</script>
+"""
+
+
+def render_diag():
+    """주소 뒤에 ?diag=1 을 붙이면 종목 정보 창이 안 뜨는 원인을 화면에 보여 줍니다. (평소에는 나오지 않음)"""
+
+    try:
+        if str(st.query_params.get("diag", "")) != "1":
+            return
+
+        import streamlit.components.v1 as components
+
+        st.caption("🔍 진단 결과: 이 줄을 통째로 캡처해서 보내 주세요")
+        components.html(DIAG_HTML, height=250)
+    except Exception as error:
+        st.caption(f"진단 표시 실패: {error}")
+
+
 @st.cache_data(ttl=600, show_spinner=False)
 def stock_infos(pairs, today_text):
     """대결 종목 정보 카드 데이터 (10분 캐시). pairs: ((종목코드, 이름), ...)"""
@@ -1656,6 +1696,7 @@ def main():
     # 티어 날개 그림(지금 참가자들이 가진 티어 것만)
     md(tier.css())
     md(f"<style>{arena_info.CSS}</style>")
+    render_diag()
 
     # 투표가 열리기 전(예: 장마감 후 저녁)에는 '내일 열려요' 안내 아래에 가장 최근 대결 결과를 계속 보여 줍니다.
     before_open = logic.phase(day, now) == "before" and not st.session_state.get("arena_admin")
