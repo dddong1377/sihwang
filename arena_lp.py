@@ -1,84 +1,202 @@
-"""티어 점수(LP): 리그 오브 레전드처럼 매일의 결과로 점수가 오르내리고, 점수 구간이 티어·단계(IV~I)가 됩니다.
+"""티어 점수(LP) — 하루 적중 수로 점수가 정해지고, 최근 성적(MMR)에 따라 배율이 붙고, 매달 초기화됩니다.
 
-저장은 따로 하지 않습니다. 판정이 끝난 모든 날짜를 처음부터 다시 계산(replay)하므로, 기록이 고쳐지면 점수도 같이 고쳐집니다.
+저장은 따로 하지 않습니다. 판정이 끝난 날짜를 처음부터 다시 계산(replay)하므로 기록이 고쳐지면 점수도 같이 고쳐집니다.
 
-하루의 점수 변화 (그날 참가자 순위는 화면에 보이는 우승·꼴찌와 같은 기준: 맞힌 수 많은 순, 같으면 틀린 수 적은 순)
-  · 우승(공동 포함)        : +WIN_PER_HIT × 맞힌 수 + WIN_BONUS
-  · 중간(우승도 꼴찌도 아님): +MID_PER_HIT × 맞힌 수          ← 같은 맞힌 수라도 우승보다 항상 적게
-  · 꼴찌(공동 포함)        : −(LOSE_BASE + LOSE_PER_MISS × 틀린 수)
-  · 전원 동률(모두 우승이자 꼴찌): 변동 없음 (우승 보너스와 꼴찌 감점이 서로 상쇄)
-  · 참가자가 1명뿐: 중간과 같이 계산 (우승·꼴찌를 가를 수 없음)
-  · 꼴찌가 여러 명이면 모두 감점. 🐌 달팽이 레이스 결과는 점수에 영향이 없습니다.
-점수는 0 아래로 내려가지 않습니다. 투표하지 않은 날은 변화가 없습니다(감점 없음).
+① 하루 기본 점수 (그날 판정된 내 선택 중 맞힌 비율. 5문제 기준: 5/5=+30 · 4/5=+20 · 3/5=+10 · 2/5=-10 · 1/5=-20 · 0/5=-30)
+   문제 수가 5개가 아닌 날(무승부·무효 제외)은 비율로 같은 구간에 넣습니다.
+② MMR 배율 (롤의 숨은 실력 점수처럼): 내 최근 MMR_WINDOW 일의 적중률이 높을수록 오를 때 더 오르고 내릴 때 덜 내려갑니다.
+   적중률이 낮으면 반대로 오를 때 덜 오르고 내릴 때 더 내려갑니다. (배율 0.5 ~ 1.5)
+③ 배치고사: 매달 첫 번째 월~금 5일. 이 기간에는 얻는 점수(+)가 2배입니다. 내려가는 점수는 그대로입니다.
+④ 매달 첫 날에 LP 가 0(실버 IV)으로 초기화되고, MMR(최근 성적)은 이어집니다. 점수는 0 아래로 내려가지 않습니다(실버 IV 가 바닥).
+⑤ 배치고사가 끝나고 그 달에 MIN_DAYS 일 이상 참여하면 티어가 공개됩니다. 그 전에는 '배치 중'.
+투표하지 않은 날은 변화가 없습니다. 🐌 달팽이 레이스는 점수와 무관합니다.
 """
 
-WIN_PER_HIT = 5
-WIN_BONUS = 6
-MID_PER_HIT = 3
-LOSE_BASE = 8
-LOSE_PER_MISS = 3
+import datetime
 
-# 티어가 시작되는 누적 점수 (리그처럼 위로 갈수록 넓고 어렵게). Iron~Diamond 는 4단계(IV·III·II·I)로 나뉩니다.
-TIER_STARTS = [0, 80, 200, 380, 600, 900, 1250, 1700, 2300, 3000]
-DIVISION_TIERS = 7  # 앞의 7개 티어(Iron~Diamond)만 단계가 있습니다
+LP_START_DAY = "2026-12-04"   # 이 날짜 이전 기록은 점수에 넣지 않습니다 (전체 초기화 시점)
+
+TABLE = [  # (최소 적중 비율, 점수) — 위에서부터 처음 맞는 것
+    (1.0, 30),
+    (0.8, 20),
+    (0.6, 10),
+]
+MID_BAND_LOW = 0.4        # 이 비율을 넘고 0.6 미만이면 0점
+MINUS_MID = -10           # 적중 비율 40% 이하 (5문제 중 2개)
+MINUS_LOW = -20           # 적중 비율 20% 이하 (5문제 중 1개)
+ZERO_PENALTY = -30        # 0 적중
+
+MMR_WINDOW = 20           # 최근 며칠의 성적으로 MMR 을 계산하는지
+MMR_PRIOR = 5             # 처음 시작할 때 50% 로 보는 가상의 경기 수 (적을 때 널뛰지 않게)
+MMR_SPREAD = 0.25         # 적중률이 50% 에서 이만큼 벗어나면 배율이 끝(0.5 / 1.5)까지 갑니다
+MMR_SWING = 0.5           # 배율의 폭 (1 ± 0.5)
+PLACEMENT_BONUS = 2       # 배치고사 기간 얻는 점수 배수
+MIN_DAYS = 3              # 티어가 공개되는 최소 참여 일수 (그 달 기준)
+
+# 티어가 시작되는 그 달 누적 점수. Silver 가 바닥입니다. Silver~Diamond 는 4단계(IV·III·II·I)
+TIER_STARTS = [0, 40, 100, 170, 250, 340, 450, 600]
+DIVISION_TIERS = 5
 DIVISIONS = ["IV", "III", "II", "I"]
 
 
-def day_delta(role, hits, misses):
-    """role: first / mid / last / both"""
+def base_points(hits, counted):
+    """그날 맞힌 개수 → 기본 점수."""
 
-    if role == "both":
+    if counted <= 0:
         return 0
 
-    if role == "first":
-        return WIN_PER_HIT * hits + WIN_BONUS
+    rate = hits / counted
 
-    if role == "last":
-        return -(LOSE_BASE + LOSE_PER_MISS * misses)
+    for floor, points in TABLE:
+        if rate >= floor - 1e-9:
+            return points
 
-    return MID_PER_HIT * hits
+    if rate > MID_BAND_LOW + 1e-9:
+        return 0
+
+    if hits == 0:
+        return ZERO_PENALTY
+
+    return MINUS_LOW if rate <= 0.2 + 1e-9 else MINUS_MID
 
 
-def replay(data, day_standings):
-    """{닉네임: {"lp", "last_delta", "last_day", "last_role", "history": [(날짜, 변화, 역할)]}}
+def mmr_rate(history):
+    """최근 성적의 적중률(가상 5경기 보정). history: [(맞힘, 판정수)] 최근순서 뒤쪽이 최신."""
 
-    day_standings: arena_logic.day_standings (data, 날짜문자열) → 순위 정보 또는 None"""
+    hits = sum(h for h, c in history[-MMR_WINDOW:])
+    counted = sum(c for h, c in history[-MMR_WINDOW:])
 
-    result = {}
+    return (hits + MMR_PRIOR * 0.5) / (counted + MMR_PRIOR)
+
+
+def mmr_value(rate):
+    """화면에 보여 주는 MMR 숫자 (1000 이 평균)."""
+
+    return int(round(1000 + (rate - 0.5) * 800))
+
+
+def multiplier(rate, points):
+    """오를 때는 실력이 높을수록 크게, 내릴 때는 실력이 높을수록 작게."""
+
+    s = max(-1.0, min(1.0, (rate - 0.5) / MMR_SPREAD))
+
+    return 1 + MMR_SWING * s if points > 0 else 1 - MMR_SWING * s
+
+
+def day_points(hits, counted, rate, placement):
+    """(최종 점수, 기본 점수, 배율). rate: 이 날 이전 MMR 적중률."""
+
+    base = base_points(hits, counted)
+
+    if base == 0:
+        return 0, 0, 1.0
+
+    mult = multiplier(rate, base)
+    value = base * mult * (PLACEMENT_BONUS if placement and base > 0 else 1)
+
+    return int(round(value)), base, mult
+
+
+# ---------------------------------------------------------------
+# 달력: 배치고사 기간
+# ---------------------------------------------------------------
+
+def placement_range(year, month):
+    """그 달 첫 번째 월요일부터 그 주 금요일까지."""
+
+    day = datetime.date(year, month, 1)
+
+    while day.weekday() != 0:
+        day += datetime.timedelta(days=1)
+
+    return day, day + datetime.timedelta(days=4)
+
+
+def in_placement(day):
+    start, end = placement_range(day.year, day.month)
+
+    return start <= day <= end
+
+
+def placement_over(data, today):
+    """이번 달 배치고사가 끝났나: 그 주 금요일이 지났거나, 금요일 대결이 판정(무효 포함)됐으면."""
+
+    _, end = placement_range(today.year, today.month)
+
+    if today > end:
+        return True
+
+    rec = (data.get("rounds") or {}).get(end.isoformat())
+
+    return bool(rec) and rec.get("state", "open") != "open"
+
+
+def placement_text(today):
+    start, end = placement_range(today.year, today.month)
+
+    return f"{start.month}/{start.day}~{end.month}/{end.day}"
+
+
+# ---------------------------------------------------------------
+# 재생
+# ---------------------------------------------------------------
+
+def replay(data, day_standings, today):
+    """{닉네임: {"lp","mmr","days","last_delta","last_day","last_hits","last_counted","last_placement"}} — 이번 달(today 가 속한 달) 기준.
+
+    이번 달에 판정된 기록이 없는 사람은 들어 있지 않습니다. day_standings: arena_logic.day_standings"""
+
+    state = {}
+    this_month = (today.year, today.month)
 
     for day in sorted(data["rounds"]):
+        if day < LP_START_DAY or day > today.isoformat():
+            continue
+
         standing = day_standings(data, day)
 
         if not standing:
             continue
 
-        rows = standing["rows"]
-        first, last = set(standing["first"]), set(standing["last"])
-        solo = len(rows) < 2
+        date = datetime.date.fromisoformat(day)
+        month = (date.year, date.month)
+        placement = in_placement(date)
 
-        for row in rows:
-            nick = row["nick"]
+        for row in standing["rows"]:
+            counted = row["hits"] + row["misses"]
 
-            if solo:
-                role = "mid"
-            elif standing["tied_all"]:
-                role = "both"
-            elif nick in first:
-                role = "first"
-            elif nick in last:
-                role = "last"
-            else:
-                role = "mid"
+            if counted <= 0:
+                continue
 
-            delta = day_delta(role, row["hits"], row["misses"])
-            entry = result.setdefault(nick, {"lp": 0, "last_delta": 0, "last_day": None, "last_role": None, "history": []})
+            entry = state.setdefault(row["nick"], {"history": [], "month": month, "lp": 0, "days": 0})
+
+            if entry["month"] != month:      # 새 달: LP 만 초기화, MMR(history)은 이어짐
+                entry.update({"month": month, "lp": 0, "days": 0})
+                entry.pop("last_day", None)
+
+            rate = mmr_rate(entry["history"])
+            points, base, mult = day_points(row["hits"], counted, rate, placement)
             before = entry["lp"]
-            entry["lp"] = max(0, before + delta)
-            applied = entry["lp"] - before   # 0 아래로 내려가지 않게 잘린 값
-            entry["last_delta"] = applied
+            entry["lp"] = max(0, before + points)
+            entry["days"] += 1
+            entry["last_delta"] = entry["lp"] - before
             entry["last_day"] = day
-            entry["last_role"] = role
-            entry["history"].append((day, applied, role))
+            entry["last_hits"], entry["last_counted"] = row["hits"], counted
+            entry["last_placement"] = placement
+            entry["history"].append((row["hits"], counted))
+
+    result = {}
+
+    for nick, entry in state.items():
+        if entry["month"] != this_month:
+            continue
+
+        result[nick] = {
+            "lp": entry["lp"], "mmr": mmr_value(mmr_rate(entry["history"])), "days": entry["days"],
+            "last_delta": entry.get("last_delta", 0), "last_day": entry.get("last_day"),
+            "last_hits": entry.get("last_hits", 0), "last_counted": entry.get("last_counted", 0),
+            "last_placement": entry.get("last_placement", False),
+        }
 
     return result
 
@@ -94,7 +212,7 @@ def tier_index(lp):
 
 
 def division(lp):
-    """(티어 번호, 단계 문자열 또는 '', 다음 단계/티어 시작 점수, 다음 이름 종류) — 다음 이름은 호출한 쪽이 붙입니다."""
+    """(티어 번호, 단계 문자열 또는 '', 다음 단계/티어 시작 점수, 'tier'|'division')"""
 
     index = tier_index(lp)
 
