@@ -334,7 +334,7 @@ CSS = (
     ".ar-pop.r{left:calc(100% + 10px)}.ar-pop.r::before{left:-14px}"
     ".ar-pop.l{right:calc(100% + 10px)}.ar-pop.l::before{right:-14px}"
     f"{HV}:hover .ar-pop{{display:block}}"
-    "@media (hover:none){.ar-pop{display:none!important}}"
+    "@media (any-hover:none){.ar-pop{display:none!important}}"
     ".ar-pop .pn{font-size:15px;font-weight:800;color:#fff}.ar-pop .pc{margin-top:2px;color:#a3a3ab;font-size:12px}"
     ".ar-pop .pg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 2px;padding:8px 0;border-top:1px solid #2a2a30;border-bottom:1px solid #2a2a30}"
     ".ar-pop .pg div{display:flex;flex-direction:column;gap:2px}.ar-pop .pg span{font-size:10.5px;color:#8b8b93}"
