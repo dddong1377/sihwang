@@ -47,7 +47,7 @@ FIT = 1.06
 
 _TIER = {}  # 닉네임 -> 티어 번호 (0=Silver ... 7=Challenger). 배치 중인 사람은 없음
 _STATS = {}  # 닉네임 -> {"lp","mmr","days","last_delta","last_day","last_hits","last_counted","last_placement"}
-_SEASON = {"placed": False, "text": "", "min_days": lp.MIN_DAYS}
+_SEASON = {"placed": False, "text": "", "min_days": lp.MIN_DAYS, "preview": False}
 
 
 def set_tiers(rows, season=None):
@@ -57,14 +57,19 @@ def set_tiers(rows, season=None):
 
     _TIER.clear()
     _STATS.clear()
-    _SEASON.update({"placed": False, "text": "", "min_days": lp.MIN_DAYS})
+    _SEASON.update({"placed": False, "text": "", "min_days": lp.MIN_DAYS, "preview": False})
     _SEASON.update(season or {})
 
     for nick, info in rows or []:
         info = info or {}
         _STATS[nick] = info
 
-        if _SEASON["placed"] and info.get("days", 0) >= _SEASON["min_days"]:
+        if _SEASON["preview"]:   # 테스트 달: 배치고사 중에도 참여했다면 바로 티어 표시
+            shown = info.get("days", 0) >= 1
+        else:
+            shown = _SEASON["placed"] and info.get("days", 0) >= _SEASON["min_days"]
+
+        if shown:
             _TIER[nick] = lp.tier_index(info.get("lp", 0))
 
 
