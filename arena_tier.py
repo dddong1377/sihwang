@@ -246,9 +246,7 @@ def emblem_card(nick):
 
     sub += f' · MMR <b>{stat.get("mmr", 1000)}</b>'
 
-    if stat.get("forfeit"):
-        sub += f'<br>배치고사 {lp.MIN_DAYS}일 미만 참여 → 실버 IV 부터 시작했어요'
-    elif stat.get("last_day"):
+    if stat.get("last_day"):
         delta = stat.get("last_delta") or 0
         sign = f"+{delta}" if delta > 0 else str(delta)
         tag = " (배치 2배)" if stat.get("last_placement") and delta > 0 else ""
