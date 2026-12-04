@@ -1006,41 +1006,38 @@ def stock_infos(pairs, today_text):
 
 
 def render_lp_board(data, nick, minimum):
-    ranked, waiting = lp_ranking(data)
+    ranked, _ = lp_ranking(data)
+    today = now_kst().date()
     entries = [
         {"nick": r["nick"], "big": str(r["lp"]), "unit": " LP", "label": tier.label_of(r["nick"]),
-         "small": f"{r['hits']} / {r['total']} 적중"}
+         "small": f"MMR {r['mmr']} · {r['days']}일 참여"}
         for r in ranked[:3]
     ]
     rows = [
-        {"nick": r["nick"], "cells": [tier.label_of(r["nick"]), f"{r['lp']}", f"{r['hits']} / {r['total']}",
-                                       f"{r['hits'] / r['total'] * 100:.0f}%"]}
+        {"nick": r["nick"], "cells": [tier.label_of(r["nick"]), f"{r['lp']}", f"{r['mmr']}", f"{r['days']}일"]}
         for r in ranked
     ]
 
     if ranked:
-        render_board("all", entries, rows, ["순위", "닉네임", "티어", "LP", "적중", "적중률"],
-                     "Top Users", "전체 기간 · 티어 점수 순", nick, f"판정된 대결 {minimum}개 이상부터 순위에 들어가요")
+        render_board("all", entries, rows, ["순위", "닉네임", "티어", "LP", "MMR", "참여"],
+                     "Top Users", f"{today.month}월 티어 점수 순", nick, "이번 달 대결에 참여하면 순위에 들어가요")
     else:
         md(ui.frag(ui.podium([])))
-        st.caption(f"판정된 대결이 {minimum}개 이상인 참가자부터 순위에 들어갑니다.")
+        st.caption("이번 달 판정된 대결에 참여한 참가자부터 순위에 들어갑니다.")
 
-    if waiting:
-        with st.expander(f"배치 중 ({minimum}개 미만 · {len(waiting)}명)"):
-            md(ui.frag(ui.data_table(
-                ["닉네임", "적중", "LP"],
-                [[r["nick"], f"{r['hits']} / {r['total']}", str(r["lp"])] for r in waiting],
-            )))
+    if not tier._SEASON["placed"]:
+        st.caption(f"🎓 이번 달 배치고사 {arena_lp.placement_text(today)} 진행 중 · 이 기간 얻는 점수는 2배 · 끝나면 티어가 공개돼요")
 
     with st.expander("티어 점수(LP)는 어떻게 오르내리나요?"):
         st.markdown(
-            f"매일의 토너먼트 결과로 점수가 바뀌고, 점수 구간이 티어(아이언 → 챌린저)가 됩니다.\n\n"
-            f"- **우승**(공동 포함): 맞힌 종목 × {arena_lp.WIN_PER_HIT} + {arena_lp.WIN_BONUS}점\n"
-            f"- **중간**(우승도 꼴찌도 아님): 맞힌 종목 × {arena_lp.MID_PER_HIT}점 — 같은 개수를 맞혀도 우승보다 적어요\n"
-            f"- **꼴찌**(공동 포함): −({arena_lp.LOSE_BASE} + 틀린 종목 × {arena_lp.LOSE_PER_MISS})점\n"
-            "- 전원 동률이면 변동 없음, 투표하지 않은 날은 감점 없음, 점수는 0 아래로 내려가지 않아요\n"
-            "- 🐌 달팽이 레이스 결과는 점수와 무관해요\n"
-            f"- 판정된 대결 {minimum}개부터 티어가 정해지고 그 전에는 배치 중이에요"
+            "**하루 점수**는 그날 내가 맞힌 종목 수로 정해져요 (5문제 기준)\n\n"
+            "| 적중 | 5/5 | 4/5 | 3/5 | 2/5 | 1/5 | 0/5 |\n|---|---|---|---|---|---|---|\n"
+            "| 점수 | +30 | +20 | +10 | −10 | −20 | −30 |\n\n"
+            f"- **MMR**(숨은 실력): 최근 {arena_lp.MMR_WINDOW}일 적중률이 높을수록 오를 때 더 오르고 내릴 때 덜 내려가요. 낮으면 반대예요 (배율 ×0.5 ~ ×1.5)\n"
+            f"- **배치고사**: 매달 첫 번째 월~금(이번 달 {arena_lp.placement_text(today)}) 동안은 얻는 점수가 ×{arena_lp.PLACEMENT_BONUS}\n"
+            f"- **매달 초기화**: 점수는 매달 0(실버 IV)에서 다시 시작하고 MMR 은 이어져요. 실버 IV 아래로는 내려가지 않아요\n"
+            f"- 배치고사가 끝나고 그 달 {arena_lp.MIN_DAYS}일 이상 참여하면 티어가 공개돼요\n"
+            "- 투표하지 않은 날은 점수가 변하지 않아요 · 🐌 달팽이 레이스는 점수와 무관해요"
         )
 
 
@@ -1048,7 +1045,7 @@ def render_ranking(data, nick=None):
     today = now_kst().date()
 
     tab_season, tab_month, tab_all = st.tabs(
-        tab_names("🗓 시즌 (월간 누적)", "최근 30일", "누적")
+        tab_names("🗓 시즌 (월간 누적)", "최근 30일", "이번 달 티어")
     )
 
     with tab_season:
@@ -1056,7 +1053,7 @@ def render_ranking(data, nick=None):
 
     views = (
         (tab_month, "month", (today - datetime.timedelta(days=30)).isoformat(), "최근 30일 · 보정 점수 순"),
-        (tab_all, "all", None, "전체 기간 · 티어 점수 순"),
+        (tab_all, "all", None, "이번 달 티어 점수 순"),
     )
 
     for tab, mode, since, sub in views:
@@ -1104,7 +1101,7 @@ def render_ranking(data, nick=None):
                     )))
 
     st.caption(
-        "시즌·최근 30일 순위는 참여 횟수가 적은 사람이 우연히 100%가 되어도 1위가 되지 않도록 보정한 점수 순이고, 누적 순위는 티어 점수(LP) 순입니다. "
+        "시즌·최근 30일 순위는 참여 횟수가 적은 사람이 우연히 100%가 되어도 1위가 되지 않도록 보정한 점수 순이고, 이번 달 티어 순위는 티어 점수(LP) 순입니다. "
         "무승부·무효·선택하지 않은 대결은 집계하지 않습니다."
     )
 
@@ -1251,38 +1248,36 @@ def save_avatar(nick, face):
 
 
 def apply_tiers(data):
-    """누적 티어 점수(LP)로 참가자별 티어를 계산해 둡니다. (엠블럼·날개 테두리가 이 값을 씁니다)"""
+    """이번 달 티어 점수(LP)로 참가자별 티어를 계산해 둡니다. (엠블럼·날개 테두리가 이 값을 씁니다)"""
 
     try:
-        stats = logic.user_stats(data)
-        points = arena_lp.replay(data, logic.day_standings)
+        today = now_kst().date()
+        points = arena_lp.replay(data, logic.day_standings, today)
         rows = []
 
         for key, user in (data.get("users") or {}).items():
-            stat = stats.get(key)
+            if user.get("nick"):
+                rows.append((user["nick"], points.get(user["nick"])))
 
-            if stat and user.get("nick"):
-                rows.append((user["nick"], stat["hits"], stat["total"], points.get(user["nick"])))
-
-        tier.set_tiers(rows, logic.MIN_RANKED["all"])
+        tier.set_tiers(rows, {"placed": arena_lp.placement_over(data, today), "text": arena_lp.placement_text(today)})
     except Exception:
-        tier.set_tiers([], tier.DEFAULT_MIN_GAMES)
+        tier.set_tiers([], None)
 
 
 def lp_ranking(data):
-    """누적 순위: 티어 점수(LP) 순. 판정된 대결이 최소 개수 이상인 사람만. 같으면 적중률 → 이름 순."""
+    """이번 달 순위: 티어 점수(LP) 순. 이번 달 판정된 대결에 참여한 사람. 같으면 MMR → 이름 순."""
 
-    minimum = logic.MIN_RANKED["all"]
-    ranked, waiting = [], []
+    ranked = []
 
     for r in logic.user_stats(data).values():
-        row = {"nick": r["nick"], "hits": r["hits"], "total": r["total"], "lp": tier.lp_of(r["nick"])}
-        (ranked if r["total"] >= minimum else waiting).append(row)
+        info = tier._STATS.get(r["nick"])
 
-    ranked.sort(key=lambda r: (-r["lp"], -(r["hits"] / r["total"]), r["nick"]))
-    waiting.sort(key=lambda r: (-r["total"], r["nick"]))
+        if info and info.get("days", 0) >= 1:
+            ranked.append({"nick": r["nick"], "lp": info["lp"], "mmr": info.get("mmr", 1000), "days": info["days"]})
 
-    return ranked, waiting
+    ranked.sort(key=lambda r: (-r["lp"], -r["mmr"], r["nick"]))
+
+    return ranked, []
 
 
 def render_profile(nick):
@@ -1359,7 +1354,7 @@ def render_mystats(data, nick):
     md(ui.frag(ui.section("내 통계", "📊")))
     md(ui.frag(ui.stat_cards([
         {"k": "누적 적중률", "v": f"{rate * 100:.0f}", "unit": "%", "s": f"{stats['hits']} / {stats['total']} 적중"},
-        {"k": "누적 순위", "v": rank_text.split(" ")[0] if nick in names else "-", "s": rank_text if nick in names else f"{logic.MIN_RANKED['all']}개 이상부터 집계"},
+        {"k": "티어 순위", "v": rank_text.split(" ")[0] if nick in names else "-", "s": rank_text if nick in names else "이번 달 참여하면 집계"},
         {"k": "참여한 날", "v": str(stats["days"]), "unit": "일"},
         {"k": "만점의 날", "v": str(stats["perfect"]), "unit": "회", "s": "하루 3개 이상 전부 적중"},
     ])))
