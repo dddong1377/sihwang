@@ -14,7 +14,7 @@
 
 import datetime
 
-LP_START_DAY = "2026-12-04"   # 이 날짜 이전 기록은 점수에 넣지 않습니다 (전체 초기화 시점)
+LP_START_DAY = "2026-12-01"   # 이 날짜 이전 기록은 점수에 넣지 않습니다 (전체 초기화 시점)
 
 TABLE = [  # (최소 적중 비율, 점수) — 위에서부터 처음 맞는 것
     (1.0, 30),
@@ -106,8 +106,16 @@ def day_points(hits, counted, rate, placement):
 # 달력: 배치고사 기간
 # ---------------------------------------------------------------
 
+PLACEMENT_OVERRIDE = {  # 테스트 달만 배치고사 기간을 직접 지정 (1월부터는 아래 기본 규칙)
+    (2026, 12): (datetime.date(2026, 12, 1), datetime.date(2026, 12, 4)),
+}
+
+
 def placement_range(year, month):
-    """그 달 첫 번째 월요일부터 그 주 금요일까지."""
+    """그 달 첫 번째 월요일부터 그 주 금요일까지. (PLACEMENT_OVERRIDE 에 있는 달은 그 기간)"""
+
+    if (year, month) in PLACEMENT_OVERRIDE:
+        return PLACEMENT_OVERRIDE[(year, month)]
 
     day = datetime.date(year, month, 1)
 
