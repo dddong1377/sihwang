@@ -32,6 +32,7 @@ MMR_SPREAD = 0.25         # 적중률이 50% 에서 이만큼 벗어나면 배�
 MMR_SWING = 0.5           # 배율의 폭 (1 ± 0.5)
 PLACEMENT_BONUS = 2       # 배치고사 기간 얻는 점수 배수
 MIN_DAYS = 3              # 티어가 공개되는 최소 참여 일수 (그 달 기준)
+PREVIEW_MONTHS = {(2026, 12)}  # 테스트 달: 배치고사 기간에도 티어를 미리 보여 줍니다 (1회성, 다음 달부터는 숨김)
 
 # 티어가 시작되는 그 달 누적 점수. Silver 가 바닥입니다. Silver~Diamond 는 4단계(IV·III·II·I)
 TIER_STARTS = [0, 40, 100, 170, 250, 340, 450, 600]
@@ -129,6 +130,12 @@ def placement_over(data, today):
     rec = (data.get("rounds") or {}).get(end.isoformat())
 
     return bool(rec) and rec.get("state", "open") != "open"
+
+
+def preview(today):
+    """이번 달이 '티어 미리보기' 테스트 달인가."""
+
+    return (today.year, today.month) in PREVIEW_MONTHS
 
 
 def placement_text(today):
