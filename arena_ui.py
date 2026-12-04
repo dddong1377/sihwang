@@ -236,6 +236,25 @@ html body [data-baseweb="popover"] li:hover,html body [data-baseweb="popover"] l
 .ar-th,.ar-tr{padding:0 8px;gap:4px;font-size:12.5px}
 .ar-rd .n{font-size:12.5px}
 }
+/* 휴대폰: 날개 달린 프로필이 옆 칸을 밀어내지 않게 줄이고, 닉네임은 사진 아래에 둡니다 */
+@media (max-width:560px){
+.ar-pod{gap:4px;padding:14px 0 0}
+.ar-pcol .ar-wa{zoom:.74}
+.ar-p1 .ar-wa{zoom:.82}
+.ar-pname{font-size:15px;margin:4px 0 8px}.ar-p1 .ar-pname{font-size:17px}
+.ar-pbox .ar-psm{font-size:11.5px;word-break:keep-all}
+.ar-th>span:nth-child(2){text-align:center}
+.ar-pbig{font-size:20px}
+.ar-th,.ar-tr{padding:0 6px;gap:3px;font-size:12px}
+.ar-tr{min-height:68px;padding-top:4px;padding-bottom:4px}
+.ar-tr .rk{font-size:11px}
+.ar-tr .who{flex-direction:column;align-items:center;justify-content:center;gap:0;text-align:center}
+.ar-tr .who .ar-wa{zoom:.7}
+.ar-tr .who span.t{max-width:100%;font-size:12.5px}
+.ar-th span.mh,.ar-tr span.mh{display:none}
+.ar-th,.ar-tr{grid-template-columns:32px minmax(0,1.5fr) repeat(var(--mc),minmax(0,1fr))!important}
+.ar-tr .c,.ar-tr .e,.ar-th .c,.ar-th .e{text-align:center;overflow-wrap:anywhere}
+}
 """)
 
 
@@ -550,6 +569,9 @@ def me_pill(text):
     return f'<div class="ar-me"><span class="ar-pill">{text}</span></div>'
 
 
+MOBILE_HIDE = {"적중률", "MMR"}   # 좁은 화면에서는 숨겨도 되는 열 (적중 개수나 LP 에서 알 수 있는 값)
+
+
 def top_table(title, sub, headers, rows, mine=None, start=1):
     """headers: ['순위','닉네임','월',...,'합계']  rows: [{'nick','cells':[...], 'tone':[None|'g'|'x', ...]}]
     첫 열(순위)·둘째 열(닉네임)은 자동. 마지막 열은 오른쪽 정렬."""
@@ -558,16 +580,19 @@ def top_table(title, sub, headers, rows, mine=None, start=1):
         body = '<div class="ar-empty">아직 표시할 순위가 없습니다.</div>'
         return f'<div class="ar-panel"><div class="ar-ph"><b>{esc(title)}</b><span>{esc(sub)}</span></div>{body}</div>'
 
+    shown = [i for i in range(len(headers) - 2) if headers[2 + i] not in MOBILE_HIDE]   # 휴대폰에서 숨길 열은 빼고 칸 수를 셈
     extra = len(headers) - 2
     tpl = f"grid-template-columns:56px minmax(0,1.6fr) repeat({extra},minmax(44px,1fr))"
+    mobile_cols = f"--mc:{len(shown)};"
 
     head_cells = ['<span>' + esc(headers[0]) + "</span>", "<span>" + esc(headers[1]) + "</span>"]
 
     for index in range(extra):
         klass = "e" if index == extra - 1 else "c"
+        klass += " mh" if headers[2 + index] in MOBILE_HIDE else ""
         head_cells.append(f'<span class="{klass}">{esc(headers[2 + index])}</span>')
 
-    out = [f'<div class="ar-th" style="{tpl}">{"".join(head_cells)}</div>']
+    out = [f'<div class="ar-th" style="{mobile_cols}{tpl}">{"".join(head_cells)}</div>']
 
     for offset, row in enumerate(rows):
         rank = start + offset
@@ -576,12 +601,13 @@ def top_table(title, sub, headers, rows, mine=None, start=1):
 
         for index in range(extra):
             klass = "e" if index == extra - 1 else "c"
+            klass += " mh" if headers[2 + index] in MOBILE_HIDE else ""
             tone = tones[index] if index < len(tones) else None
             klass += f" {tone}" if tone else ""
             cells.append(f'<span class="{klass}">{esc(row["cells"][index])}</span>')
 
         me = " me" if mine and row["nick"] == mine else ""
-        out.append(f'<div class="ar-tr{me}" style="{tpl}">{"".join(cells)}</div>')
+        out.append(f'<div class="ar-tr{me}" style="{mobile_cols}{tpl}">{"".join(cells)}</div>')
 
     return f'<div class="ar-panel"><div class="ar-ph"><b>{esc(title)}</b><span>{esc(sub)}</span></div>{"".join(out)}</div>'
 
