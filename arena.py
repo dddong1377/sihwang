@@ -29,6 +29,7 @@ try:
     import arena_tier as tier
     import arena_lp
     import arena_info
+    import arena_mobile as mobile
     import arena_fix
     import arena_prices
     from weekly_market import fetch_cap_top
@@ -303,13 +304,14 @@ def render_account(data):
     nick = state.get("arena_nick")
 
     if nick:
-        col_name, col_out = st.columns([5, 1], vertical_alignment="center")
-        col_name.markdown(f"👤 **{nick}** 님으로 참여 중")
+        with st.container(key=mobile.ACCT_KEY):
+            col_name, col_out = st.columns([5, 1], vertical_alignment="center")
+            col_name.markdown(f"👤 **{nick}** 님으로 참여 중")
 
-        if col_out.button("로그아웃", key="arena_logout", use_container_width=True):
-            state["arena_nick"] = None
-            state["arena_admin"] = False
-            st.rerun()
+            if col_out.button("로그아웃", key="arena_logout", use_container_width=True):
+                state["arena_nick"] = None
+                state["arena_admin"] = False
+                st.rerun()
 
         return nick
 
@@ -631,8 +633,10 @@ def render_play(data, nick, day, error):
 
         return f"{share[side] / total * 100:.0f}%" if total else "0%"
 
+    on_phone = mobile.is_mobile()   # 휴대폰은 마우스 호버가 없으므로 종목 정보 창과 그 데이터 조회를 생략
+
     try:
-        infos = stock_infos(
+        infos = {} if on_phone else stock_infos(
             tuple((m[side]["symbol"], m[side]["name"]) for m in matches for side in ("a", "b")),
             now.date().isoformat(),
         )
@@ -660,7 +664,9 @@ def render_play(data, nick, day, error):
                 pct = share_text(index, side)
 
                 with st.container(key=f"arena_hv_{key}_{index}_{side}"):
-                    md(hover(match[side]["symbol"], name, index))
+                    if not on_phone:
+                        md(hover(match[side]["symbol"], name, index))
+
                     draw_side(index, side, match, name, pct, result, winner)
 
                 if side == "a":
@@ -739,18 +745,25 @@ def render_play(data, nick, day, error):
         )
 
     half = (count + 1) // 2
-    col_left, col_mid, col_right = st.columns([5, 4, 5], gap="medium", vertical_alignment="center")
 
-    with col_left:
-        for index in range(half):
-            draw_card(index)
-
-    with col_mid:
+    if on_phone:   # 휴대폰: 안내 → 대결 1~5 를 한 줄로 차례대로
         md(ui.frag(cta))
 
-    with col_right:
-        for index in range(half, count):
+        for index in range(count):
             draw_card(index)
+    else:
+        col_left, col_mid, col_right = st.columns([5, 4, 5], gap="medium", vertical_alignment="center")
+
+        with col_left:
+            for index in range(half):
+                draw_card(index)
+
+        with col_mid:
+            md(ui.frag(cta))
+
+        with col_right:
+            for index in range(half, count):
+                draw_card(index)
 
     if admin_test and nick and phase != "open":
         st.caption("🔧 관리자 테스트 모드: 투표 시간 제한 없이 투표할 수 있어요 (결과 확정 전까지). 일반 참가자는 08:00~08:59만 가능합니다.")
@@ -779,6 +792,9 @@ def render_play(data, nick, day, error):
 
         with st.container(key="arena_save"):
             submitted = st.button("예측 저장", type="primary", use_container_width=True, key="arena_save_btn")
+
+        if on_phone:   # 화면 아래에 떠 있는 저장 버튼이 마지막 내용을 가리지 않게 자리 확보
+            md('<div style="height:64px"></div>')
 
         if submitted:
             choices = [c if c in ("a", "b") else None for c in draft[:count]]
@@ -1700,6 +1716,11 @@ def main():
     # 티어 날개 그림(지금 참가자들이 가진 티어 것만)
     md(tier.css())
     md(f"<style>{arena_info.CSS}</style>")
+    on_phone = mobile.is_mobile()
+
+    if on_phone:   # 휴대폰 전용 화면: PC 화면과 CSS·배치가 따로 있습니다 (arena_mobile.py)
+        md(f"<style>{mobile.CSS}</style>")
+
     render_diag()
 
     # 투표가 열리기 전(예: 장마감 후 저녁)에는 '내일 열려요' 안내 아래에 가장 최근 대결 결과를 계속 보여 줍니다.
@@ -1711,10 +1732,13 @@ def main():
     monday = logic.week_start(view_day)
     friday = monday + datetime.timedelta(days=4)
 
-    md(ui.frag(ui.hero(
-        f"{day_text(monday)} – {day_text(friday)}",
-        ["투표 08:00~08:59", "15:40 이후 확정", "꼴찌가 쏩니다"],
-    )))
+    if on_phone:
+        md(ui.frag(mobile.hero(f"{day_text(monday)} – {day_text(friday)}")))
+    else:
+        md(ui.frag(ui.hero(
+            f"{day_text(monday)} – {day_text(friday)}",
+            ["투표 08:00~08:59", "15:40 이후 확정", "꼴찌가 쏩니다"],
+        )))
 
     render_season_banner(data, now)
     render_round_strip(data, now, view_day)
@@ -1733,9 +1757,13 @@ def main():
             except Exception:
                 pass
 
-    tab_play, tab_result, tab_stats, tab_rank, tab_admin = st.tabs(
-        tab_names("🎯 오늘의 대결", "📋 결과·내 기록", "📊 내 통계", "🏆 랭킹", "🔧 관리자")
-    )
+    if on_phone:   # 아래쪽 탭바 (엄지로 닿는 곳)
+        with st.container(key=mobile.NAV_KEY):
+            tab_play, tab_result, tab_stats, tab_rank, tab_admin = st.tabs(tab_names(*mobile.TAB_LABELS))
+    else:
+        tab_play, tab_result, tab_stats, tab_rank, tab_admin = st.tabs(
+            tab_names("🎯 오늘의 대결", "📋 결과·내 기록", "📊 내 통계", "🏆 랭킹", "🔧 관리자")
+        )
 
     with tab_play:
         render_play(data, nick, day, round_error)
@@ -1760,3 +1788,4 @@ def main():
 
 
 main()
+
