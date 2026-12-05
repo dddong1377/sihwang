@@ -87,19 +87,28 @@ border:0!important;border-radius:12px!important;background:transparent!important
 {_NAV} button[data-baseweb="tab"][aria-selected="true"]{{background:#3a1a08!important}}
 {_NAV} button[data-baseweb="tab"] p{{font-size:12.5px!important;white-space:nowrap}}
 
-/* ---------- 대결 카드: A | VS | B 한 줄 ---------- */
-html body .stApp [class*="st-key-arena_card_"]{{display:grid!important;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr);
-gap:6px!important;align-items:stretch;padding:10px 10px 12px;border-radius:16px}}
-html body .stApp [class*="st-key-arena_card_"]>*:first-child{{grid-column:1/-1}}
-html body .stApp [class*="st-key-arena_card_"]>*{{min-width:0}}
-html body .stApp [class*="st-key-arena_card_"] button{{min-height:70px!important;justify-content:center!important;text-align:center!important;
-padding:8px 6px!important;font-size:14.5px!important;line-height:1.3!important;white-space:normal!important;word-break:keep-all}}
+/* ---------- 대결 카드: [제목] 위 · A | VS | B 아래 (flex: 칸 높이가 달라도 서로 겹치지 않음) ---------- */
+html body .stApp [class*="st-key-arena_card_"]{{display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;
+align-items:stretch;gap:6px!important;padding:10px 10px 12px;border-radius:16px}}
+html body .stApp [class*="st-key-arena_card_"]>*{{min-width:0;width:auto!important;margin:0!important}}
+html body .stApp [class*="st-key-arena_card_"]>*:has(.ar-tag){{flex:0 0 100%!important}}
+html body .stApp [class*="st-key-arena_card_"]>*:has(.ar-vs){{flex:0 0 22px!important;align-self:center}}
+html body .stApp [class*="st-key-arena_card_"]>[class*="st-key-arena_hv_"],
+html body .stApp [class*="st-key-arena_card_"]>*:has([class*="st-key-arena_hv_"]){{flex:1 1 0!important}}
+html body .stApp [class*="st-key-arena_card_"] [class*="st-key-arena_hv_"]{{height:100%}}
+html body .stApp [class*="st-key-arena_card_"] button{{min-height:56px!important;justify-content:center!important;text-align:center!important;
+padding:6px 6px!important;font-size:14px!important;line-height:1.3!important;white-space:normal!important;word-break:keep-all}}
 html body .stApp [class*="st-key-arena_card_"] button p{{white-space:normal!important;text-align:center!important;margin:0}}
-[class*="st-key-arena_card_"] .ar-vs{{align-self:center;margin:0;letter-spacing:0;font-size:10.5px}}
-[class*="st-key-arena_card_"] .ar-team{{flex-direction:column;justify-content:center;text-align:center;gap:3px;min-height:70px;margin:0;padding:8px 6px}}
-[class*="st-key-arena_card_"] .ar-team .nm{{white-space:normal;font-size:14.5px;word-break:keep-all;flex:0 1 auto}}
+[class*="st-key-arena_card_"] .ar-vs{{margin:0;letter-spacing:0;font-size:10.5px}}
+/* 결과 칸: 이름 → (등락률 · 표시 · 비율) 두 줄로 작게 */
+[class*="st-key-arena_card_"] .ar-team{{flex-direction:row;flex-wrap:wrap;justify-content:center;align-content:center;text-align:center;
+gap:2px 6px;min-height:56px;margin:0;padding:7px 6px;height:100%;box-sizing:border-box}}
+[class*="st-key-arena_card_"] .ar-team .nm{{flex:0 0 100%;white-space:normal;font-size:14px;word-break:keep-all}}
 [class*="st-key-arena_card_"] .ar-team .ar-tk{{display:none}}
-.ar-tag{{margin:0 0 2px 2px;font-size:11px}}
+[class*="st-key-arena_card_"] .ar-team .ex{{font-size:12.5px}}
+[class*="st-key-arena_card_"] .ar-team .mk{{font-size:13px}}
+[class*="st-key-arena_card_"] .ar-team .pc{{font-size:12px;padding:1px 7px;min-width:0}}
+.ar-tag{{position:relative;z-index:2;margin:0 0 2px 2px;font-size:11.5px}}
 
 /* ---------- 예측 저장: 화면 아래에 떠 있는 큰 버튼 ---------- */
 html body .stApp [class*="st-key-arena_save"]{{position:fixed!important;left:10px;right:10px;bottom:calc(66px + env(safe-area-inset-bottom));
@@ -117,4 +126,52 @@ html body .stApp [class*="st-key-arena_save"] button{{min-height:52px;box-shadow
 html body .stApp [data-baseweb="tab-list"]{{overflow-x:auto;flex-wrap:nowrap!important;gap:6px!important}}
 html body .stApp [data-testid="stExpander"] summary p{{font-size:14px}}
 html body .stApp [data-testid="stBaseButton-secondary"],html body .stApp [data-testid="stBaseButton-primary"]{{min-height:46px}}
+
+/* ---------- TOP3 시상대: 날개가 칸보다 넓어도 가운데 정렬 ---------- */
+.ar-pcol{{display:flex;flex-direction:column;align-items:stretch}}
+.ar-pcol>*:first-child{{align-self:center}}
+.ar-pcol .ar-wa{{zoom:.72}}
+.ar-p1 .ar-wa{{zoom:.78}}
+
+/* ---------- 종가 비교(관리자): 표 대신 카드 ---------- */
+.ar-fxl{{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}}
+.ar-fx{{border:1px solid #2f2f36;border-radius:14px;background:#141417;padding:10px 12px}}
+.ar-fx .h{{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:800;color:#fff;font-size:14.5px}}
+.ar-fx .h em{{font-style:normal;font-size:11.5px;color:#8d8d95;font-weight:700;margin-right:6px}}
+.ar-fx .ok{{font-size:11.5px;font-weight:800;color:#4ade80;white-space:nowrap}}
+.ar-fx .bad{{font-size:11.5px;font-weight:800;color:#ffd166;white-space:nowrap}}
+.ar-fx .r{{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:6px;align-items:baseline;margin-top:6px;font-size:12.5px;color:#c8c8ce}}
+.ar-fx .r b{{color:#8d8d95;font-weight:700}}
+.ar-fx .r span{{overflow-wrap:anywhere}}
+.ar-fx .r i{{font-style:normal;font-weight:800;color:#fff}}
 """
+
+
+def fix_cards(rows):
+    """관리자 '종가 비교' 결과를 휴대폰용 카드로. rows 는 arena_fix 가 만든 dict 목록."""
+
+    import html
+
+    def e(value):
+        return html.escape(str(value if value is not None else ""))
+
+    out = []
+
+    for row in rows:
+        diff = str(row.get("대조", "-"))
+        klass = "ok" if diff == "일치" else "bad" if diff != "-" else ""
+        flag = f'<span class="{klass}">{e(diff)}</span>' if klass else ""
+        official = e(row.get("공식(앱 기준)", ""))
+        out.append(
+            '<div class="ar-fx"><div class="h"><span><em>대결 %s</em>%s</span>%s</div>'
+            '<div class="r"><b>토스</b><span>%s</span><i>%s</i></div>'
+            '<div class="r"><b>네이버</b><span>%s</span><i>%s</i></div>'
+            '%s</div>' % (
+                e(row.get("대결")), e(row.get("종목")), flag,
+                e(row.get("토스 종가")), e(row.get("토스 등락률")),
+                e(row.get("네이버 종가")), e(row.get("네이버 등락률")),
+                f'<div class="r"><b>공식</b><span>{official}</span><i></i></div>' if official and not official.startswith("-") else "",
+            )
+        )
+
+    return '<div class="ar-fxl">' + "".join(out) + "</div>"
