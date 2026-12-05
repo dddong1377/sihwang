@@ -58,6 +58,7 @@ def inject_css():
         css += MOBILE_SITE_CSS
         try:
             import site_mobile
+
             css += site_mobile.CSS
         except Exception:
             pass
