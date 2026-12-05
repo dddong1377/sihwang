@@ -18,6 +18,54 @@ SOURCES = {
 }
 
 
+COMPARE_CSS = (
+    "<style>"
+    ".fxw{margin:6px 0 12px}"
+    ".fxt{width:100%;border-collapse:collapse;font-size:13.5px}"
+    ".fxt th,.fxt td{border:1px solid rgba(128,128,128,.35);padding:6px 8px;text-align:left;vertical-align:top}"
+    ".fxl{display:none;flex-direction:column;gap:8px}"
+    ".fxc{border:1px solid rgba(128,128,128,.4);border-radius:14px;padding:10px 12px}"
+    ".fxc .h{display:flex;justify-content:space-between;gap:8px;font-weight:800;font-size:15px}"
+    ".fxc .h em{font-style:normal;font-size:12px;opacity:.65;margin-right:6px}"
+    ".fxc .ok{color:#16a34a;font-size:12px;font-weight:800;white-space:nowrap}"
+    ".fxc .bad{color:#d97706;font-size:12px;font-weight:800;white-space:nowrap}"
+    ".fxc .r{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:6px;margin-top:6px;font-size:13px}"
+    ".fxc .r b{opacity:.65;font-weight:700}.fxc .r i{font-style:normal;font-weight:800}"
+    ".fxc .r span{overflow-wrap:anywhere}"
+    "@media (max-width:700px){.fxt{display:none}.fxl{display:flex}}"
+    "</style>"
+)
+
+
+def compare_html(rows):
+    """종가 비교 결과: 넓은 화면은 표, 좁은 화면(휴대폰)은 종목별 카드. (기기 판별 없이 화면 너비로 바뀜)"""
+
+    import html as _h
+
+    def e(value):
+        return _h.escape(str(value if value is not None else ""))
+
+    heads = ["대결", "종목", "토스 종가", "토스 등락률", "네이버 종가", "네이버 등락률", "대조", "공식(앱 기준)"]
+    table = "<table class='fxt'><tr>" + "".join(f"<th>{h}</th>" for h in heads) + "</tr>"
+    cards = []
+
+    for row in rows:
+        table += "<tr>" + "".join(f"<td>{e(row.get(h, ''))}</td>" for h in heads) + "</tr>"
+        diff = str(row.get("대조", "-"))
+        flag = "" if diff == "-" else f"<span class='{'ok' if diff == '일치' else 'bad'}'>{e(diff)}</span>"
+        official = str(row.get("공식(앱 기준)", "") or "")
+        off_html = "" if (not official or official.startswith("- (")) else f"<div class='r'><b>공식</b><span>{e(official)}</span><i></i></div>"
+        cards.append(
+            f"<div class='fxc'><div class='h'><span><em>대결 {e(row.get('대결'))}</em>{e(row.get('종목'))}</span>{flag}</div>"
+            f"<div class='r'><b>토스</b><span>{e(row.get('토스 종가'))}</span><i>{e(row.get('토스 등락률'))}</i></div>"
+            f"<div class='r'><b>네이버</b><span>{e(row.get('네이버 종가'))}</span><i>{e(row.get('네이버 등락률'))}</i></div>"
+            f"{off_html}</div>"
+        )
+
+    return COMPARE_CSS + "<div class='fxw'>" + table + "</table><div class='fxl'>" + "".join(cards) + "</div></div>"
+
+
+
 def _pct(logic, closes, day):
     if not closes:
         return None
@@ -105,17 +153,7 @@ def render_fix_tools(store, logic, prices, now_kst, day_text, judge_pending):
                     "공식(앱 기준)": official_text or "- (당일만 조회)",
                 })
 
-        try:
-            import arena_mobile
-
-            on_phone = arena_mobile.is_mobile()
-        except Exception:
-            on_phone = False
-
-        if on_phone:
-            st.markdown(arena_mobile.fix_cards(rows), unsafe_allow_html=True)
-        else:
-            st.table(rows)
+        st.markdown(compare_html(rows), unsafe_allow_html=True)
 
     # -----------------------------------------------------------
     # ② 처음부터 다시 판정
