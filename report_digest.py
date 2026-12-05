@@ -1954,7 +1954,8 @@ def copy_buttons(markdown):
     </script>
     """
 
-    components.html(page, height=45)
+    import site_mobile
+    components.html(site_mobile.copy_page(page), height=site_mobile.copy_height())
 
 
 
