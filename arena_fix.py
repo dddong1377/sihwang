@@ -105,7 +105,17 @@ def render_fix_tools(store, logic, prices, now_kst, day_text, judge_pending):
                     "공식(앱 기준)": official_text or "- (당일만 조회)",
                 })
 
-        st.table(rows)
+        try:
+            import arena_mobile
+
+            on_phone = arena_mobile.is_mobile()
+        except Exception:
+            on_phone = False
+
+        if on_phone:
+            st.markdown(arena_mobile.fix_cards(rows), unsafe_allow_html=True)
+        else:
+            st.table(rows)
 
     # -----------------------------------------------------------
     # ② 처음부터 다시 판정
