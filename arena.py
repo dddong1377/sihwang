@@ -377,11 +377,50 @@ def latest_standings(data):
     return None, None
 
 
-def prize_info(current):
-    if current and current.get("name"):
-        return current["name"], ("🎲 랜덤 추첨" if current.get("how") == "random" else "✋ 관리자 지정")
+def auto_prize(items, day):
+    """그날의 상품을 자동으로 정합니다. 날짜가 같으면 누가 열어도 같은 상품이고, 어제와 같은 상품은 피합니다."""
 
-    return "준비 중", ""
+    items = [str(item) for item in items if str(item).strip()]
+
+    if not items:
+        return None
+
+    def pick(d, avoid=None):
+        pool = [item for item in items if item != avoid] or items
+        return random.Random(f"mtnw-prize-{d.isoformat()}").choice(pool)
+
+    # 고정 시작일부터 하루씩 이어서 뽑아야 '어제와 다른 상품'이 매일 정확히 지켜집니다 (같은 날짜면 항상 같은 결과)
+    start = datetime.date(2026, 1, 1)
+    chosen = None
+    cursor = start
+
+    while cursor <= day:
+        chosen = pick(cursor, chosen)
+        cursor += datetime.timedelta(days=1)
+
+    return chosen
+
+
+def prize_info(prizes, today=None):
+    """오늘의 상품. 기본은 자동 추첨이고, 관리자가 '오늘' 직접 바꾼 경우에만 그 값을 씁니다."""
+
+    prizes = prizes or {}
+    today = today or now_kst().date()
+    current = prizes.get("current")
+
+    if current and current.get("name"):
+        try:
+            set_day = datetime.datetime.fromisoformat(str(current.get("at"))).date()
+        except Exception:
+            set_day = None
+
+        if set_day == today:
+            return current["name"], ("🎲 랜덤 추첨" if current.get("how") == "random" else "✋ 관리자 지정")
+
+    items = prizes.get("list") or list(store.DEFAULT_PRIZES)
+    chosen = auto_prize(items, today)
+
+    return (chosen, "🎲 오늘의 자동 추첨") if chosen else ("준비 중", "")
 
 
 def tab_names(*names):
@@ -505,7 +544,7 @@ def last_text(names, bold=False):
 def render_prize(data):
     """일간 토너먼트 상품 카드(가운데·크게) + 그날의 우승자·꼴찌."""
 
-    name_day, how_day = prize_info(data["prizes"].get("current"))
+    name_day, how_day = prize_info(data["prizes"])
     key, result = latest_standings(data)
     outcome = {"text": "매일 결과가 확정되면 그날의 우승자와 꼴찌가 표시됩니다."}
 
@@ -1523,6 +1562,7 @@ def render_admin(data):
     items = [str(item) for item in prizes.get("list") or []] or list(store.DEFAULT_PRIZES)
 
     st.markdown("#### 🎁 우승 상품 목록")
+    st.info(f"오늘의 상품은 자동으로 정해집니다: **{prize_info(prizes)[0]}** · 매일 바뀌고, 어제와 같은 상품은 나오지 않아요. 목록만 관리하면 됩니다.")
 
     text = st.text_area(
         "상품 목록 (한 줄에 하나)",
@@ -1550,6 +1590,7 @@ def render_admin(data):
     if not items:
         st.caption("목록을 저장하면 랜덤 뽑기와 직접 선택을 쓸 수 있습니다.")
     else:
+        st.caption("꼭 오늘만 다른 상품으로 하고 싶을 때만 아래를 쓰세요. 내일이 되면 자동으로 돌아갑니다.")
         col_rand, col_pick = st.columns(2)
 
         with col_rand:
@@ -1583,7 +1624,7 @@ def render_admin(data):
                 except Exception as error:
                     st.error(f"저장 실패: {str(error)[:150]}")
 
-    if prizes.get(slot) and st.button(f"{target} 상품 표시 지우기", key="arena_prize_clear"):
+    if prizes.get(slot) and st.button("직접 바꾼 상품 취소 (자동으로 되돌리기)", key="arena_prize_clear"):
         try:
             store.update(lambda d: d["prizes"].__setitem__(slot, None))
             st.rerun()
@@ -1788,4 +1829,3 @@ def main():
 
 
 main()
-
