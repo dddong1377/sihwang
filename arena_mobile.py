@@ -1,0 +1,120 @@
+"""휴대폰 전용 토너먼트 화면.
+
+- 접속 기기 판단은 device.is_mobile() 을 그대로 씁니다. (아이폰·안드로이드 폰 = 모바일, 브라우저의 'PC 버전 보기' = PC 화면)
+- PC 화면은 건드리지 않습니다. 이 파일의 CSS 와 조각은 모바일일 때만 arena.py 가 꺼내 씁니다.
+
+휴대폰 화면의 원칙
+  1) 맨 위는 짧게: 제목 한 줄 → 이번 주 5일 → 상품 → 로그인 줄 (예전의 큰 배너·흐르는 띠는 뺌)
+  2) 이동은 아래쪽 탭바(엄지로 닿는 곳): 대결 · 결과 · 내 통계 · 랭킹 · 관리
+  3) 대결 카드는 한 줄에 두 종목을 나란히(A | VS | B), 눌러야 하는 곳은 높이 68px 이상
+  4) 저장 버튼은 화면 아래에 떠 있어서 스크롤하지 않고 누를 수 있음
+  5) 글자는 14~15px, 보조 글자는 12px 이상, 줄 간격은 넉넉하게
+"""
+
+import device
+
+TAB_LABELS = ["🎯 대결", "📋 결과", "📊 내 통계", "🏆 랭킹", "🔧 관리"]
+
+NAV_KEY = "arena_nav"      # 아래쪽 탭바를 감싸는 컨테이너 키
+ACCT_KEY = "arena_acct"    # 로그인 상태 줄 컨테이너 키
+
+
+def is_mobile():
+    return device.is_mobile()
+
+
+def hero(date_text):
+    """맨 위 제목: 한 줄 제목 + 한 줄 안내. (흐르는 띠·큰 글자 없음)"""
+
+    return (
+        '<div class="ar-mh"><div class="r1"><span class="ar-brand">MTNW · 베타</span>'
+        f'<span class="dt">{date_text}</span></div>'
+        '<div class="r2">주식 대결 <b>브래킷</b></div>'
+        '<div class="r3">투표 08:00~08:59 · 15:40 이후 확정</div></div>'
+    )
+
+
+_NAV = (
+    'html body .stApp .st-key-%s [data-baseweb="tab-list"]'
+    ':not([data-testid="stTabs"] [data-testid="stTabs"] [data-baseweb="tab-list"])' % NAV_KEY
+)
+
+CSS = f"""
+/* ---------- 바탕·여백·글자 ---------- */
+html body .stApp [data-testid="stMainBlockContainer"]{{padding:.5rem .7rem 7.5rem!important}}
+html body .stApp [data-testid="stVerticalBlock"]{{gap:.6rem}}
+html body .stApp [data-testid="stMarkdownContainer"] p{{font-size:14.5px;line-height:1.55}}
+html body .stApp [data-testid="stCaptionContainer"] p{{font-size:12px!important;line-height:1.5}}
+html body .stApp [data-testid="stMarkdownContainer"] h5{{font-size:1rem}}
+html body .stApp [data-testid="stHeader"]{{height:2.4rem}}
+
+/* ---------- 맨 위 압축 ---------- */
+.ar-mh{{padding:2px 2px 0}}
+.ar-mh .r1{{display:flex;align-items:center;justify-content:space-between;gap:8px}}
+.ar-mh .dt{{font-size:12px;color:#9e9ea6}}
+.ar-mh .r2{{margin-top:6px;font-size:24px;font-weight:900;font-style:italic;color:#fff;line-height:1.15}}
+.ar-mh .r2 b{{color:var(--green)}}
+.ar-mh .r3{{margin-top:3px;font-size:12px;color:#a3a3ab}}
+.ar-rounds{{margin:2px 0 6px;gap:4px}}
+.ar-rd{{padding:5px 0}}
+.ar-rd .n{{font-size:13px}}.ar-rd .d{{font-size:11px}}.ar-rd .s{{font-size:10.5px}}
+.ar-pzh{{margin:4px 0 8px;border-radius:18px;padding:12px 12px 12px}}
+.ar-pzh .k{{font-size:11.5px;padding:3px 10px}}
+.ar-pzh .v{{margin:8px 0 6px;font-size:30px}}
+.ar-pzh .t{{margin-top:6px;font-size:14px}}
+.ar-pzh .res{{margin-top:10px;padding-top:10px}}
+.ar-pzh .rw{{grid-template-columns:1fr 1fr;gap:8px}}
+.ar-pzh .bx{{padding:8px 8px;border-radius:14px}}
+.ar-pzh .bx span{{font-size:11.5px}}.ar-pzh .bx b{{font-size:17px}}
+.ar-ban{{margin:4px 0 8px;padding:12px 12px;border-radius:18px}}
+.ar-ban .nm{{font-size:30px}}.ar-ban .mv{{font-size:22px}}
+.ar-cta{{padding:12px 12px;border-radius:16px}}
+.ar-cta .a{{font-size:18px}}.ar-cta .b{{margin-top:6px;font-size:13px}}.ar-cta .c{{font-size:12.5px}}
+
+/* ---------- 로그인 상태 줄 (한 줄 유지) ---------- */
+.st-key-{ACCT_KEY} [data-testid="stHorizontalBlock"]{{flex-direction:row!important;flex-wrap:nowrap!important;gap:8px!important;align-items:center}}
+.st-key-{ACCT_KEY} [data-testid="stColumn"]{{min-width:0!important;flex:1 1 0!important;width:auto!important}}
+.st-key-{ACCT_KEY} [data-testid="stColumn"]:last-child{{flex:0 0 92px!important}}
+.st-key-{ACCT_KEY} button{{min-height:38px!important;font-size:13px!important;padding:0 8px!important}}
+
+/* ---------- 아래쪽 탭바 ---------- */
+{_NAV}{{position:fixed!important;left:0!important;right:0!important;bottom:0!important;z-index:1000!important;
+display:flex!important;flex-wrap:nowrap!important;gap:0!important;margin:0!important;overflow:visible!important;
+padding:6px 6px calc(6px + env(safe-area-inset-bottom))!important;
+background:rgba(13,13,16,.97)!important;border-top:1px solid #2a2a30!important;box-shadow:0 -6px 20px rgba(0,0,0,.45)}}
+{_NAV} button[data-baseweb="tab"]{{flex:1 1 0!important;min-width:0!important;height:48px!important;
+border:0!important;border-radius:12px!important;background:transparent!important;padding:0 2px!important;justify-content:center}}
+{_NAV} button[data-baseweb="tab"][aria-selected="true"]{{background:#3a1a08!important}}
+{_NAV} button[data-baseweb="tab"] p{{font-size:12.5px!important;white-space:nowrap}}
+
+/* ---------- 대결 카드: A | VS | B 한 줄 ---------- */
+html body .stApp [class*="st-key-arena_card_"]{{display:grid!important;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr);
+gap:6px!important;align-items:stretch;padding:10px 10px 12px;border-radius:16px}}
+html body .stApp [class*="st-key-arena_card_"]>*:first-child{{grid-column:1/-1}}
+html body .stApp [class*="st-key-arena_card_"]>*{{min-width:0}}
+html body .stApp [class*="st-key-arena_card_"] button{{min-height:70px!important;justify-content:center!important;text-align:center!important;
+padding:8px 6px!important;font-size:14.5px!important;line-height:1.3!important;white-space:normal!important;word-break:keep-all}}
+html body .stApp [class*="st-key-arena_card_"] button p{{white-space:normal!important;text-align:center!important;margin:0}}
+[class*="st-key-arena_card_"] .ar-vs{{align-self:center;margin:0;letter-spacing:0;font-size:10.5px}}
+[class*="st-key-arena_card_"] .ar-team{{flex-direction:column;justify-content:center;text-align:center;gap:3px;min-height:70px;margin:0;padding:8px 6px}}
+[class*="st-key-arena_card_"] .ar-team .nm{{white-space:normal;font-size:14.5px;word-break:keep-all;flex:0 1 auto}}
+[class*="st-key-arena_card_"] .ar-team .ar-tk{{display:none}}
+.ar-tag{{margin:0 0 2px 2px;font-size:11px}}
+
+/* ---------- 예측 저장: 화면 아래에 떠 있는 큰 버튼 ---------- */
+html body .stApp [class*="st-key-arena_save"]{{position:fixed!important;left:10px;right:10px;bottom:calc(66px + env(safe-area-inset-bottom));
+z-index:999;margin:0!important;width:auto!important}}
+html body .stApp [class*="st-key-arena_save"]::before{{content:"";position:absolute;left:-10px;right:-10px;top:-16px;bottom:-8px;
+background:linear-gradient(rgba(11,11,13,0),rgba(11,11,13,.94) 45%);z-index:-1;pointer-events:none}}
+html body .stApp [class*="st-key-arena_save"] button{{min-height:52px;box-shadow:0 0 0 1px #4ade80,0 8px 24px rgba(0,0,0,.55),0 0 22px rgba(74,222,128,.28)}}
+
+/* ---------- 표·시상대·통계·탭 ---------- */
+.ar-panel{{margin:10px 0 6px;border-radius:20px;padding:12px 8px 8px}}
+.ar-ph b{{font-size:18px}}.ar-ph span{{font-size:12px}}
+.ar-sec{{margin:12px 0 6px;font-size:16px}}
+.ar-st{{padding:10px 12px;border-radius:14px}}.ar-st .v{{font-size:22px}}
+.ar-badge{{padding:4px 10px;font-size:12px}}
+html body .stApp [data-baseweb="tab-list"]{{overflow-x:auto;flex-wrap:nowrap!important;gap:6px!important}}
+html body .stApp [data-testid="stExpander"] summary p{{font-size:14px}}
+html body .stApp [data-testid="stBaseButton-secondary"],html body .stApp [data-testid="stBaseButton-primary"]{{min-height:46px}}
+"""
