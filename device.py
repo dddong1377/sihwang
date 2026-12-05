@@ -53,6 +53,13 @@ TOUCH_CSS = """
 
 
 def inject_css():
-    css = TOUCH_CSS + (MOBILE_SITE_CSS if is_mobile() else "")
+    css = TOUCH_CSS
+    if is_mobile():
+        css += MOBILE_SITE_CSS
+        try:
+            import site_mobile
+            css += site_mobile.CSS
+        except Exception:
+            pass
 
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
