@@ -198,7 +198,7 @@ for entry in (first, second):
 
 st.markdown(CARD_CSS, unsafe_allow_html=True)
 
-tab_main, tab_sig, tab_port, tab_bt, tab_sim = st.tabs(["📈 종목 분석", "🧭 신호·국면", "🧺 비교·포트폴리오", "🧪 백테스트", "🎲 시뮬레이션"])
+tab_main, tab_sig, tab_port, tab_bt, tab_sim, tab_term = st.tabs(["📈 종목 분석", "🧭 신호·국면", "🧺 비교·포트폴리오", "🧪 백테스트", "🎲 시뮬레이션", "🖥 터미널"])
 
 
 def need_stock():
@@ -562,6 +562,19 @@ with tab_sim:
             st.markdown("##### 마지막 날 수익률 분포")
             st.bar_chart(hist, height=200)
             st.caption("과거 일간 수익률을 무작위로 다시 뽑아 만든 가상 경로예요. 앞으로의 예측이 아니라 '과거 같은 흔들림이 반복된다면'의 범위입니다.")
+
+
+# ---------------------------------------------------------------
+# 🖥 터미널 (토너먼트 모의 계좌와 연동)
+# ---------------------------------------------------------------
+
+with tab_term:
+    try:
+        import quant_term as qt
+
+        qt.render(load, days, rf)
+    except Exception as error:
+        st.error(f"터미널을 불러오지 못했어요: {str(error)[:200]}")
 
 
 with st.expander("지표 설명", expanded=False):
