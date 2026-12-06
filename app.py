@@ -126,3 +126,11 @@ render_auto_sidebar()
 
 navigation = st.navigation({"": main_pages, "테스트 진행 중": test_pages})
 navigation.run()
+
+# 장전·오후·주간 시황 페이지 맨 아래에 '퀀트 신호' 패널 (스위치를 켜야만 계산). 실패해도 페이지에는 영향 없음
+try:
+    import quant_footer
+
+    quant_footer.render(getattr(navigation, "url_path", "") or "", getattr(navigation, "title", "") or "")
+except Exception:
+    pass

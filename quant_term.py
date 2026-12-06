@@ -69,14 +69,24 @@ def cell(label, value, sub="", tone=""):
 # 종목별 신호 계산
 # ---------------------------------------------------------------
 
-def metrics(load, code, name, days):
+@st.cache_data(ttl=900, show_spinner=False)
+def default_load(code, name, days):
+    """quant.py 의 load 와 같은 일을 하는 캐시 함수 (다른 페이지 하단 패널에서 씁니다)."""
+
+    rows, source, error = qd.closes(code)
+    series = qc.to_series(rows)
+
+    return (series.iloc[-days:] if len(series) else series), source, error
+
+
+def metrics(load, code, name, days, params=None):
     series, _, _ = load(code, name, days)
 
     if len(series) < 60:
         return None
 
     s = qc.summary(series)
-    sig = qx.signals(series) or {}
+    sig = qx.signals(series, params) or {}
     reg = qx.regime(series) or {}
     vol = s["vol"]
 
@@ -88,11 +98,61 @@ def metrics(load, code, name, days):
     }
 
 
-def load_many(load, stocks, days):
+def load_many(load, stocks, days, params=None):
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(lambda st_: metrics(load, st_[0], st_[1], days), stocks))
+        results = list(pool.map(lambda st_: metrics(load, st_[0], st_[1], days, params), stocks))
 
     return [m for m in results if m]
+
+
+_SET_DEFAULTS = {
+    "qt_s_rsiw": 14, "qt_s_bull": 55, "qt_s_bear": 45, "qt_s_hot": 70, "qt_s_cold": 30, "qt_s_bbw": 20, "qt_s_bbbull": 0.6,
+    "qt_s_bbbear": 0.4, "qt_s_ma": "5, 20, 60, 120", "qt_s_stw": 14,
+    "qt_w_rsi": 1, "qt_w_macd": 1, "qt_w_boll": 1, "qt_w_ma": 1, "qt_w_stoch": 1,
+}
+
+
+def _reset_settings():
+    for k, v in _SET_DEFAULTS.items():
+        st.session_state[k] = v
+
+
+def signal_settings():
+    """신호 기준 설정 화면 → quant_ext.signals 에 넘길 params. 설정을 안 건드리면 기본값과 같아요."""
+
+    with st.expander("⚙ 신호 기준 설정", expanded=False):
+        ss = st.session_state
+        c1, c2 = st.columns(2)
+        rsi_w = int(c1.number_input("RSI 기간(일)", 5, 30, _SET_DEFAULTS["qt_s_rsiw"], 1, key="qt_s_rsiw"))
+        bull = float(c1.number_input("RSI 강세 기준(이 값 초과)", 50, 80, _SET_DEFAULTS["qt_s_bull"], 1, key="qt_s_bull"))
+        bear = float(c2.number_input("RSI 약세 기준(이 값 미만)", 20, 50, _SET_DEFAULTS["qt_s_bear"], 1, key="qt_s_bear"))
+        hot = float(c1.number_input("과열 경고 RSI", 60, 90, _SET_DEFAULTS["qt_s_hot"], 1, key="qt_s_hot"))
+        cold = float(c2.number_input("침체 경고 RSI", 10, 40, _SET_DEFAULTS["qt_s_cold"], 1, key="qt_s_cold"))
+        bb_w = int(c1.number_input("볼린저 기간(일)", 10, 60, _SET_DEFAULTS["qt_s_bbw"], 1, key="qt_s_bbw"))
+        bb_bull = float(c1.number_input("%B 강세 기준(초과)", 0.5, 1.0, _SET_DEFAULTS["qt_s_bbbull"], 0.05, key="qt_s_bbbull"))
+        bb_bear = float(c2.number_input("%B 약세 기준(미만)", 0.0, 0.5, _SET_DEFAULTS["qt_s_bbbear"], 0.05, key="qt_s_bbbear"))
+        st_w = int(c2.number_input("스토캐스틱 기간(일)", 5, 30, _SET_DEFAULTS["qt_s_stw"], 1, key="qt_s_stw"))
+        ma_text = st.text_input("이평 배열에 쓸 기간(일, 쉼표로 3~5개)", _SET_DEFAULTS["qt_s_ma"], key="qt_s_ma")
+        names = {"rsi": "RSI", "macd": "MACD", "boll": "볼린저", "ma": "이평 배열", "stoch": "스토캐스틱"}
+        cols = st.columns(5)
+        weights = {}
+
+        for col, (k, label) in zip(cols, names.items()):
+            weights[k] = col.selectbox(label, [0, 1, 2], index=1, format_func=lambda v: ["끄기", "1배", "2배"][v], key=f"qt_w_{k}")
+
+        st.button("기본값으로 되돌리기", key="qt_s_reset", on_click=_reset_settings)
+
+    try:
+        ma = tuple(int(x) for x in ma_text.replace("，", ",").split(",") if x.strip())
+    except ValueError:
+        ma = ()
+
+    ma = ma if 3 <= len(ma) <= 5 and all(2 <= x <= 250 for x in ma) else qx.SIGNAL_DEFAULTS["ma_windows"]
+
+    return {
+        "rsi_window": rsi_w, "rsi_bull": bull, "rsi_bear": bear, "rsi_hot": hot, "rsi_cold": cold, "bb_window": bb_w,
+        "bb_bull": bb_bull, "bb_bear": bb_bear, "ma_windows": ma, "stoch_window": st_w, "w": weights,
+    }
 
 
 def grid_html(rows):
@@ -245,7 +305,7 @@ def _strip(nick, summary, market_label, now):
     md('<div class="qt-strip">' + "".join(cells) + "</div>")
 
 
-def _sizing_and_order(nick, summary, m, today, inv, iv):
+def _sizing_and_order(nick, summary, m, today, inv, iv, data):
     st.markdown(f"##### {m['name']} · 포지션 크기와 주문")
     q = iv.cached_quote(m["code"])
     price = q["price"] if q else m["last"]
@@ -303,6 +363,9 @@ def _sizing_and_order(nick, summary, m, today, inv, iv):
     if held:
         st.caption(f"보유 {held['qty']:,}주 · 평균 {held['avg']:,.0f}원 · 평가손익 {held['pct']:+.1f}%")
 
+    st.markdown("##### 손절·익절 규칙")
+    iv.rule_editor(nick, data, m["code"], m["name"], held)
+
 
 def render(load, days, rf, now=None):
     now = now or datetime.datetime.now(KST)
@@ -355,8 +418,13 @@ def render(load, days, rf, now=None):
                         stocks.append((code, s_["name"]))
 
     stocks = stocks[:14]
+    params = signal_settings()
+
+    if summary:
+        iv.render_alerts(nick, data, summary, today)
+
     tab_grid, tab_pair, tab_map, tab_acct = st.tabs(["📡 신호 그리드", "⚖️ 페어", "🌀 국면 지도", "💼 내 계좌"])
-    mets = load_many(load, stocks, days) if stocks else []
+    mets = load_many(load, stocks, days, params) if stocks else []
     by_code = {m["code"]: m for m in mets}
 
     with tab_grid:
@@ -368,7 +436,7 @@ def render(load, days, rf, now=None):
             st.caption("타일 숫자 = 기술 신호 점수(−5~+5): RSI·MACD·볼린저·이평 배열·스토캐스틱. 빨강=강세, 파랑=약세. 참고용이며 매수·매도 지시가 아니에요. ±% = 평소 하루 등락폭(1σ).")
             pick = st.selectbox("자세히 볼 종목", [m["code"] for m in mets], format_func=lambda c: by_code[c]["name"], key="qt_pick")
 
-            _sizing_and_order(nick, summary, by_code[pick], today, inv, iv)
+            _sizing_and_order(nick, summary, by_code[pick], today, inv, iv, data)
 
     with tab_pair:
         names = {m["name"]: m for m in mets}
@@ -448,17 +516,17 @@ def render(load, days, rf, now=None):
         if not summary:
             st.info("토너먼트 페이지에서 로그인하면 내 보유 종목 리스크와 전략 성적표가 여기에 나와요.")
         else:
-            _account_tab(load, days, summary, data, key, inv, index_series)
+            _account_tab(load, days, summary, data, key, inv, index_series, params)
 
 
-def _account_tab(load, days, summary, data, key, inv, index_series):
+def _account_tab(load, days, summary, data, key, inv, index_series, params=None):
     holdings = summary["holdings"]
     st.markdown("##### 보유 종목 리스크 모니터")
 
     if not holdings:
         st.caption("지금 보유한 종목이 없어요. 신호 그리드에서 종목을 골라 모의 매수를 해 보세요.")
     else:
-        mets = load_many(load, [(h["code"], h["name"]) for h in holdings], days)
+        mets = load_many(load, [(h["code"], h["name"]) for h in holdings], days, params)
         by = {m["code"]: m for m in mets}
         total = sum(h["value"] for h in holdings) or 1
         rows_html, alerts = [], []
@@ -512,6 +580,18 @@ def _account_tab(load, days, summary, data, key, inv, index_series):
 
         for text in alerts:
             st.warning(text)
+
+    rules = inv.rules_of(data, key)
+
+    if rules:
+        names = {h["code"]: h["name"] for h in holdings}
+        rule_rows = [
+            f'<tr><td>{names.get(code, code)}</td><td>{_f(r.get("stop"), 1, True, "%")}</td><td>{_f(r.get("take"), 1, True, "%")}</td><td>{"자동" if r.get("auto") else "알림"}</td>'
+            f'<td>{"보유 중" if code in names else "미보유"}</td></tr>'
+            for code, r in rules.items()
+        ]
+        st.markdown("##### 손절·익절 규칙 현황")
+        md('<div class="qt-p qt-wrap"><table class="qt-tbl"><tr><th>종목</th><th>손절</th><th>익절</th><th>방식</th><th>상태</th></tr>' + "".join(rule_rows) + "</table></div>")
 
     st.markdown("##### 내 전략 성적표")
     index_rows = [(d.date(), float(v)) for d, v in index_series.items()] if len(index_series) else []

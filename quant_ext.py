@@ -169,75 +169,106 @@ def stochastic(prices, window=14, smooth=3):
     return _f(k.iloc[-1]), _f(d.iloc[-1])
 
 
-def signals(prices):
-    """기술 신호 요약.
+SIGNAL_DEFAULTS = {
+    "rsi_window": 14, "rsi_bull": 55, "rsi_bear": 45, "rsi_hot": 70, "rsi_cold": 30,
+    "bb_window": 20, "bb_bull": 0.6, "bb_bear": 0.4,
+    "ma_windows": (5, 20, 60, 120), "stoch_window": 14,
+    "w": {"rsi": 1, "macd": 1, "boll": 1, "ma": 1, "stoch": 1},   # 지표별 가중치 (0 = 끄기, 2 = 두 배)
+}
 
-    {"items":[{name,value,score,note}], "total", "max", "label", "caution"}
-    score: +1 강세 쪽 / 0 중립 / -1 약세 쪽. 매수·매도 신호가 아니라 지금 모양을 요약한 참고용입니다."""
+
+def signal_params(custom=None):
+    """기본 기준에 사용자 설정을 덮어씌운 dict (잘못된 값은 기본값으로)."""
+
+    out = {**SIGNAL_DEFAULTS, "w": dict(SIGNAL_DEFAULTS["w"])}
+
+    for key, value in (custom or {}).items():
+        if key == "w" and isinstance(value, dict):
+            out["w"].update({k: max(0, min(3, int(v))) for k, v in value.items() if k in out["w"]})
+        elif key in out and key != "w":
+            out[key] = value
+
+    return out
+
+
+def signals(prices, params=None):
+    """기술 신호 요약 (기준은 params 로 조절 가능, 기본은 SIGNAL_DEFAULTS).
+
+    {"items":[{name,value,score,weight,note}], "total", "max", "label", "caution"}
+    score: +1 강세 쪽 / 0 중립 / -1 약세 쪽. total = 가중치를 곱해 더한 값. 매수·매도 신호가 아니라 지금 모양을 요약한 참고용입니다."""
 
     if not _ok(prices, 35):
         return None
 
+    p = signal_params(params)
+    w = p["w"]
     items = []
 
-    rsi_now = _f(_rsi_series(prices).iloc[-1])
+    def add(key, name, value, score, note):
+        if w.get(key, 1) > 0:
+            items.append({"name": name, "value": value, "score": score, "weight": w[key], "note": note})
+
+    rsi_window = int(p["rsi_window"])
+    rsi_now = _f(_rsi_series(prices, rsi_window).iloc[-1])
 
     if rsi_now is not None:
-        score = 1 if rsi_now > 55 else -1 if rsi_now < 45 else 0
-        items.append({"name": "RSI(14)", "value": f"{rsi_now:.0f}", "score": score,
-                      "note": "상승 힘이 우세" if score > 0 else "하락 힘이 우세" if score < 0 else "힘의 균형"})
+        score = 1 if rsi_now > p["rsi_bull"] else -1 if rsi_now < p["rsi_bear"] else 0
+        add("rsi", f"RSI({rsi_window})", f"{rsi_now:.0f}", score,
+            "상승 힘이 우세" if score > 0 else "하락 힘이 우세" if score < 0 else "힘의 균형")
 
     line, sig, hist = macd_values(prices)
 
     if hist is not None:
         score = 1 if hist > 0 else -1 if hist < 0 else 0
-        items.append({"name": "MACD(12·26·9)", "value": f"{hist:+.2f}", "score": score,
-                      "note": "시그널선 위 (상승 모멘텀)" if score > 0 else "시그널선 아래 (하락 모멘텀)" if score < 0 else "시그널선과 같음"})
+        add("macd", "MACD(12·26·9)", f"{hist:+.2f}", score,
+            "시그널선 위 (상승 모멘텀)" if score > 0 else "시그널선 아래 (하락 모멘텀)" if score < 0 else "시그널선과 같음")
 
-    pb = bollinger_b(prices)
+    bb_window = int(p["bb_window"])
+    pb = bollinger_b(prices, bb_window)
 
     if pb is not None:
-        score = 1 if pb > 0.6 else -1 if pb < 0.4 else 0
-        items.append({"name": "볼린저 %B", "value": f"{pb:.2f}", "score": score,
-                      "note": "밴드 위쪽" if score > 0 else "밴드 아래쪽" if score < 0 else "밴드 중간"})
+        score = 1 if pb > p["bb_bull"] else -1 if pb < p["bb_bear"] else 0
+        add("boll", f"볼린저 %B({bb_window})", f"{pb:.2f}", score,
+            "밴드 위쪽" if score > 0 else "밴드 아래쪽" if score < 0 else "밴드 중간")
 
-    windows = [w for w in (5, 20, 60, 120) if len(prices) >= w]
+    windows = sorted({int(x) for x in p["ma_windows"] if int(x) > 1 and len(prices) >= int(x)})
 
     if len(windows) >= 3:
-        means = [prices.iloc[-w:].mean() for w in windows]
+        means = [prices.iloc[-x:].mean() for x in windows]
         chain = [prices.iloc[-1]] + means
         bull = all(chain[i] > chain[i + 1] for i in range(len(chain) - 1))
         bear = all(chain[i] < chain[i + 1] for i in range(len(chain) - 1))
         score = 1 if bull else -1 if bear else 0
-        label = "/".join(str(w) for w in windows)
-        items.append({"name": f"이평 배열({label})", "value": "정배열" if bull else "역배열" if bear else "혼조", "score": score,
-                      "note": "주가 > 단기선 > 장기선 순서" if bull else "주가 < 단기선 < 장기선 순서" if bear else "선들이 뒤엉켜 있음"})
+        label = "/".join(str(x) for x in windows)
+        add("ma", f"이평 배열({label})", "정배열" if bull else "역배열" if bear else "혼조", score,
+            "주가 > 단기선 > 장기선 순서" if bull else "주가 < 단기선 < 장기선 순서" if bear else "선들이 뒤엉켜 있음")
 
-    k, d = stochastic(prices)
+    stoch_window = int(p["stoch_window"])
+    k, d = stochastic(prices, stoch_window)
 
     if k is not None and d is not None:
         score = 1 if k > d and k > 50 else -1 if k < d and k < 50 else 0
-        items.append({"name": "스토캐스틱(14·3)", "value": f"%K {k:.0f} / %D {d:.0f}", "score": score,
-                      "note": "50 위에서 상승 전환 중" if score > 0 else "50 아래에서 하락 중" if score < 0 else "방향 혼조"})
+        add("stoch", f"스토캐스틱({stoch_window}·3)", f"%K {k:.0f} / %D {d:.0f}", score,
+            "50 위에서 상승 전환 중" if score > 0 else "50 아래에서 하락 중" if score < 0 else "방향 혼조")
 
     if not items:
         return None
 
-    total = sum(item["score"] for item in items)
-    top = len(items)
+    total = sum(item["score"] * item["weight"] for item in items)
+    top = sum(item["weight"] for item in items)
     label = (
         "강세" if total >= top * 0.6 else "다소 강세" if total > 0 else
         "약세" if total <= -top * 0.6 else "다소 약세" if total < 0 else "중립"
     )
 
     warn = []
-    stoch_k = k if k is not None else None
+    hot, cold = p["rsi_hot"], p["rsi_cold"]
 
-    if (rsi_now is not None and rsi_now >= 70) or (pb is not None and pb > 1) or (stoch_k is not None and stoch_k > 80):
-        warn.append("단기 과열권 (RSI 70↑ · 볼린저 상단 이탈 · 스토캐스틱 80↑ 중 하나 이상)")
+    if (rsi_now is not None and rsi_now >= hot) or (pb is not None and pb > 1) or (k is not None and k > 80):
+        warn.append(f"단기 과열권 (RSI {hot:g}↑ · 볼린저 상단 이탈 · 스토캐스틱 80↑ 중 하나 이상)")
 
-    if (rsi_now is not None and rsi_now <= 30) or (pb is not None and pb < 0) or (stoch_k is not None and stoch_k < 20):
-        warn.append("단기 침체권 (RSI 30↓ · 볼린저 하단 이탈 · 스토캐스틱 20↓ 중 하나 이상)")
+    if (rsi_now is not None and rsi_now <= cold) or (pb is not None and pb < 0) or (k is not None and k < 20):
+        warn.append(f"단기 침체권 (RSI {cold:g}↓ · 볼린저 하단 이탈 · 스토캐스틱 20↓ 중 하나 이상)")
 
     return {"items": items, "total": total, "max": top, "label": label, "caution": warn}
 

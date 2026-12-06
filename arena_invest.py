@@ -159,12 +159,72 @@ def apply_order(data, key, year, month, order, now_text):
         if held < qty:
             return f"보유 수량({held}주)보다 많이 팔 수 없어요."
 
-    trades.append({
+    row = {
         "id": uuid.uuid4().hex[:8], "month": month_key, "at": now_text, "code": code,
         "name": str(order.get("name") or code)[:30], "side": side, "qty": qty, "price": price,
-    })
+    }
+
+    if order.get("note"):
+        row["note"] = str(order["note"])[:12]
+
+    trades.append(row)
 
     return ""
+
+
+# ---------------------------------------------------------------
+# 손절 · 익절 규칙 (평균단가 대비 %). 앱이 열려 있을 때만 확인해요 (백그라운드로 감시하지 않음)
+# ---------------------------------------------------------------
+
+def rules_of(data, key):
+    return dict((((data.get("invest") or {}).get(key) or {}).get("rules")) or {})
+
+
+def set_rule(data, key, code, stop, take, auto):
+    """stop: 음수 % (예 -8), take: 양수 % (예 15). 둘 다 비면 규칙 삭제. 문제가 있으면 안내 문구, 없으면 ''."""
+
+    if not re.fullmatch(r"\d{6}", str(code)):
+        return "종목 코드가 올바르지 않아요."
+
+    stop = None if stop in (None, 0) else float(stop)
+    take = None if take in (None, 0) else float(take)
+
+    if stop is not None and not (-95 <= stop <= -0.5):
+        return "손절은 -0.5% ~ -95% 사이로 정해 주세요."
+
+    if take is not None and not (0.5 <= take <= 1000):
+        return "익절은 +0.5% 이상으로 정해 주세요."
+
+    entry = data.setdefault("invest", {}).setdefault(key, {})
+    rules = entry.setdefault("rules", {})
+
+    if stop is None and take is None:
+        rules.pop(str(code), None)
+    else:
+        rules[str(code)] = {"stop": stop, "take": take, "auto": bool(auto)}
+
+    return ""
+
+
+def breaches(holdings, rules):
+    """보유 종목 중 규칙에 걸린 것 [{code, name, kind('stop'|'take'), pct, level, qty, auto}]. 현재가를 못 구한 종목은 건너뜀."""
+
+    out = []
+
+    for h in holdings:
+        rule = rules.get(h["code"])
+
+        if not rule or not h.get("live"):
+            continue
+
+        stop, take = rule.get("stop"), rule.get("take")
+        kind = "stop" if stop is not None and h["pct"] <= stop else "take" if take is not None and h["pct"] >= take else None
+
+        if kind:
+            out.append({"code": h["code"], "name": h["name"], "kind": kind, "pct": h["pct"], "level": stop if kind == "stop" else take,
+                        "qty": h["qty"], "auto": bool(rule.get("auto"))})
+
+    return out
 
 
 # ---------------------------------------------------------------
