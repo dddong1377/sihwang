@@ -5,6 +5,8 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
+import arena_invest as inv
+import arena_invest_ui as iv
 import arena_skins as skins
 import arena_store as store
 import arena_ui as ui
@@ -77,10 +79,10 @@ def _buy(nick, item_id, kind, today):
         if item["price"] <= 0:
             return "업적으로만 얻을 수 있어요."
 
-        account = wallet.season_account(d, key, today.year, today.month)
+        cash = inv.cash_of(d, key, today.year, today.month)
 
-        if account["balance"] < item["price"]:
-            return f"잔고가 부족해요. (필요 {wallet.won(item['price'])} / 보유 {wallet.won(account['balance'])})"
+        if cash < item["price"]:
+            return f"현금이 부족해요. (필요 {wallet.won(item['price'])} / 보유 현금 {wallet.won(cash)})"
 
         entry["bought"] = sorted(have | {item_id})
         entry.setdefault("log", []).append({
@@ -128,7 +130,7 @@ def _curve_svg(points, start):
     values = [v for _, v in points]
     low, high = min(values + [start]), max(values + [start])
     span = (high - low) or 1
-    w, h, pad = 320, 90, 6
+    w, h, pad = 320, 90, 22
     xs = [pad + i * (w - 2 * pad) / (len(points) - 1) for i in range(len(points))]
     ys = [h - pad - (v - low) / span * (h - 2 * pad) for v in values]
     base = h - pad - (start - low) / span * (h - 2 * pad)
@@ -170,6 +172,25 @@ def render_account(data, nick, today):
         {"k": "최근 하루 손익", "v": _signed(last["pnl"]) if last else "-", "s": f"{last['day'][5:].replace('-', '/')} 확정" if last else "판정되면 표시"},
     ])))
 
+    days = account["days"]
+
+    if len(days) >= 2:
+        peak, worst_dd = wallet.START, 0.0
+
+        for row in days:
+            peak = max(peak, row["equity"])
+            worst_dd = min(worst_dd, (row["equity"] / peak - 1) * 100)
+
+        up_days = sum(1 for row in days if row["pnl"] > 0)
+        best = max(days, key=lambda r: r["pnl"])
+        worst = min(days, key=lambda r: r["pnl"])
+        md(ui.frag(ui.stat_cards([
+            {"k": "계좌 최대 낙폭", "v": f"{worst_dd:.1f}%", "s": "시즌 중 고점 대비 가장 크게 빠진 폭"},
+            {"k": "수익 난 날", "v": f"{up_days}/{len(days)}일", "s": f"{up_days / len(days) * 100:.0f}%"},
+            {"k": "최고의 날", "v": _signed(best["pnl"]), "s": best["day"][5:].replace("-", "/")},
+            {"k": "최악의 날", "v": _signed(worst["pnl"]), "s": worst["day"][5:].replace("-", "/")},
+        ])))
+
     if last:
         bets = wallet.day_bets(data, last["day"], key) or []
         rows = [
@@ -182,14 +203,30 @@ def render_account(data, nick, today):
     else:
         st.caption("대결이 판정되면 오늘의 투자 내역과 잔고 변화가 여기에 나타나요. (장마감 15:40 이후 확정)")
 
-    seasons = wallet.past_seasons(data, key, today)
+    mine = iv.season_summary(data, key, today.year, today.month, today)
 
-    if seasons:
+    if mine["trades"]:
+        md(ui.frag(ui.stat_cards([
+            {"k": "주식 포함 총 자산", "v": wallet.short_won(mine["equity"]), "s": f"총 수익률 {mine['ret']:+.2f}%"},
+            {"k": "주식 손익", "v": wallet.short_won(mine["unrealized"] + mine["realized"], sign=True), "s": f"평가 {wallet.short_won(mine['unrealized'], sign=True)} · 실현 {wallet.short_won(mine['realized'], sign=True)}"},
+        ])))
+
+    seasons = wallet.past_seasons(data, key, today)
+    past_months = {m for m in {t.get("month") for t in inv.trades_of(data, key)} if m and m < f"{today.year:04d}-{today.month:02d}"}
+    seen = {(y, m) for y, m, _ in seasons}
+    extra = [(int(t[:4]), int(t[5:7])) for t in past_months if (int(t[:4]), int(t[5:7])) not in seen]
+    months = sorted(seen | set(extra), reverse=True)
+
+    if months:
+        rows = []
+
+        for y, m in months:
+            s = iv.season_summary(data, key, y, m, today)
+            rows.append([f"{y}.{m:02d}", f"{s['ret']:+.2f}%", wallet.short_won(s["equity"])])
+
         md(ui.frag(ui.section("지난 시즌 수익률", "🗂")))
-        md(ui.frag(ui.data_table(
-            ["시즌", "수익률", "최종 잔고"],
-            [[f"{y}.{m:02d}", f"{a['ret']:+.2f}%", wallet.short_won(a["balance"])] for y, m, a in seasons],
-        )))
+        md(ui.frag(ui.data_table(["시즌", "수익률", "최종 자산"], rows)))
+        st.caption("주식을 들고 있던 달은 그 달 마지막 거래일 종가로 정산한 값이에요.")
 
 
 # ---------------------------------------------------------------
@@ -250,7 +287,7 @@ def render_customize(data, nick, values):
 # 상점
 # ---------------------------------------------------------------
 
-def _item_cards(data, nick, kind, today, account):
+def _item_cards(data, nick, kind, today, account, cash):
     key = store.nick_key(nick)
     catalog = skins.SKINS if kind == "skin" else skins.TITLES
     have = skins.owned(data, key)
@@ -293,7 +330,7 @@ def _item_cards(data, nick, kind, today, account):
                 else:
                     st.rerun()
         elif item["price"] > 0:
-            can = account["balance"] >= item["price"]
+            can = cash >= item["price"]
 
             if st.button(
                 f"{wallet.short_won(item['price'])}에 구매", key=f"shop_{kind}_{item_id}", type="primary" if can else "secondary",
@@ -317,21 +354,28 @@ def render_shop(data, nick, today):
 
     key = store.nick_key(nick)
     account = wallet.current_account(data, key, today)
+    cash = inv.cash_of(data, key, today.year, today.month)
 
-    md(ui.frag(ui.section("상점", "🛒")))
-    md(
-        f'<div class="ar-wal"><div class="k">사용할 수 있는 잔고</div>'
-        f'<div class="v {_tone(account["balance"] - wallet.START)}">{wallet.won(account["balance"])}</div>'
-        f'<div class="s">구매하면 잔고에서 빠지고, 이번 시즌 수익률에도 반영돼요. 사 둔 스킨·칭호는 다음 시즌에도 유지돼요.</div></div>'
-    )
+    tab_invest, tab_skin, tab_title = st.tabs(["📈 주식 투자", "🎨 스킨", "🏷 칭호"])
 
-    tab_skin, tab_title = st.tabs(["🎨 스킨", "🏷 칭호"])
+    with tab_invest:
+        iv.render_invest(data, nick, today)
+
+    def wallet_card():
+        md(ui.frag(ui.section("상점", "🛒")))
+        md(
+            f'<div class="ar-wal"><div class="k">사용할 수 있는 현금</div>'
+            f'<div class="v {_tone(cash - wallet.START)}">{wallet.won(cash)}</div>'
+            f'<div class="s">구매하면 현금에서 빠지고, 이번 시즌 수익률에도 반영돼요. 사 둔 스킨·칭호는 다음 시즌에도 유지돼요.</div></div>'
+        )
 
     with tab_skin:
-        _item_cards(data, nick, "skin", today, account)
+        wallet_card()
+        _item_cards(data, nick, "skin", today, account, cash)
 
     with tab_title:
-        _item_cards(data, nick, "title", today, account)
+        wallet_card()
+        _item_cards(data, nick, "title", today, account, cash)
 
 
 # ---------------------------------------------------------------
@@ -344,7 +388,7 @@ def render_money_board(data, nick, today):
         "시즌", months, key="ar_money_month",
         format_func=lambda m: f"{m[:4]}년 {int(m[5:])}월" + (" (진행 중)" if m == f"{today.year:04d}-{today.month:02d}" else " (종료)"),
     )
-    rows = wallet.month_board(data, int(chosen[:4]), int(chosen[5:]))
+    rows = iv.board_rows(data, int(chosen[:4]), int(chosen[5:]), today)
 
     if not rows:
         md(ui.frag(f'<div class="ar-empty">아직 {int(chosen[5:])}월에 판정된 투자 기록이 없어요.</div>'))
@@ -361,5 +405,5 @@ def render_money_board(data, nick, today):
          "tone": ["g" if r["ret"] > 0 else "x" if r["ret"] < 0 else None, None, None]}
         for r in rows
     ]
-    md(ui.frag(ui.top_table(f"{int(chosen[5:])}월 시즌 수익률", "상점에서 쓴 돈 포함", ["순위", "닉네임", "수익률", "손익", "잔고"], table_rows, nick)))
+    md(ui.frag(ui.top_table(f"{int(chosen[5:])}월 시즌 수익률", "주식 평가·상점 사용 포함", ["순위", "닉네임", "수익률", "손익", "잔고"], table_rows, nick)))
     st.caption("대결 하나당 100만원을 내가 고른 종목에 넣은 것으로 계산해요. 시즌(월)이 끝나면 이 순위가 최종 수익률이에요.")

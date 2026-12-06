@@ -10,6 +10,11 @@ import html
 import math
 import re
 import arena_tier as tier
+
+try:   # 스킨·칭호 (없어도 화면은 기본 모양으로 나옵니다)
+    import arena_skins as skins
+except Exception:
+    skins = None
 from urllib.parse import quote
 
 AVATARS = ["🦊", "🐯", "🐻", "🐼", "🐨", "🦁", "🐸", "🐵", "🦄", "🐙", "🦉", "🐧", "🐶", "🐱", "🦖", "🐳"]
@@ -61,12 +66,27 @@ def avatar(nick, size=36):
     hue = hue_of(nick)
     face = face_of(nick)
 
+    try:  # 상점에서 장착한 스킨(배경·테두리). 없으면 기본 색
+        skin_bg, skin_ring = skins.skin_style(nick)
+    except Exception:
+        skin_bg = skin_ring = None
+
+    background = skin_bg or f"linear-gradient(135deg,hsl({hue},62%,52%),hsl({(hue + 40) % 360},62%,30%))"
+    ring = f";box-shadow:{skin_ring}" if skin_ring else ""
+
     inner = (
         f'<span class="ar-av" style="width:{size}px;height:{size}px;font-size:{int(size * 0.56)}px;'
-        f'background:linear-gradient(135deg,hsl({hue},62%,52%),hsl({(hue + 40) % 360},62%,30%))">{face}</span>'
+        f'background:{background}{ring}">{face}</span>'
     )
 
     return tier.decorate(inner, size, nick)
+
+
+def _badge(nick, small=False):
+    try:
+        return skins.title_badge(nick, small)
+    except Exception:
+        return ""
 
 
 def _compact(text):
@@ -545,7 +565,7 @@ def podium(entries):
         unit = f"<i>{esc(entry['unit'])}</i>" if entry.get("unit") else ""
         slots[index] = (
             f'<div class="ar-pcol ar-p{index}">{avatar(entry["nick"], 76 if index == 1 else 62)}'
-            f'<div class="ar-pname">{esc(entry["nick"])}</div>'
+            f'<div class="ar-pname">{esc(entry["nick"])}{_badge(entry["nick"])}</div>'
             f'<div class="ar-pbox"><div class="ar-ptop"></div><div class="ar-pbody">'
             f'<span class="ar-trophy ar-t{index}">🏆</span><div class="ar-psm">{esc(entry.get("small", ""))}</div>'
             f'<div class="ar-pln"></div><div class="ar-pbig">{esc(entry["big"])}{unit}</div>'
@@ -596,7 +616,7 @@ def top_table(title, sub, headers, rows, mine=None, start=1):
 
     for offset, row in enumerate(rows):
         rank = start + offset
-        cells = [f'<span class="rk">#{rank:03d}</span>', f'<span class="who">{avatar(row["nick"], 34)}<span class="t">{esc(row["nick"])}</span></span>']
+        cells = [f'<span class="rk">#{rank:03d}</span>', f'<span class="who">{avatar(row["nick"], 34)}<span class="t">{esc(row["nick"])}</span>{_badge(row["nick"], True)}</span>']
         tones = row.get("tone") or [None] * extra
 
         for index in range(extra):

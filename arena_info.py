@@ -279,6 +279,15 @@ def fetch_news(symbol):
 # 한 종목 · 여러 종목
 # ---------------------------------------------------------------
 
+def _daily_band(vol):
+    """연환산 변동성(%) → 평소 하루 등락폭(±%) 문구. 변동성 ÷ √252 (표준편차 1배)."""
+
+    try:
+        return f"±{float(vol) / 252 ** 0.5:.1f}%"
+    except (TypeError, ValueError):
+        return "-"
+
+
 def fetch_info(symbol, name, today):
     """{name, symbol, url, cap, day_pct, week_pct, disclosures, news}. 못 구한 항목은 빈 값."""
 
@@ -403,7 +412,8 @@ def popup(info, side):
         f'<div><span>어제</span>{_pct(info["day_pct"])}</div>'
         f'<div><span>최근 일주일</span>{_pct(info["week_pct"])}</div></div>'
         f'<div class="pg pg2"><div><span>변동성(연, 최근 {info.get("risk_days", 0)}일)</span><b>{_plain(info.get("vol"), "%")}</b></div>'
-        f'<div><span>최대 낙폭</span><b>{_plain(info.get("mdd"), "%")}</b></div></div>'
+        f'<div><span>최대 낙폭</span><b>{_plain(info.get("mdd"), "%")}</b></div>'
+        f'<div><span>평소 하루 등락폭(1σ)</span><b>{_daily_band(info.get("vol"))}</b></div></div>'
         f'<div class="ph">최근 공시</div>{_list(info["disclosures"], "최근 공시가 없어요")}'
         f'<div class="ph">최근 뉴스</div>{_list(info["news"], "불러온 뉴스가 없어요")}'
         f'<a class="go" href="{html.escape(info["url"], quote=True)}" target="_blank" rel="noopener noreferrer">토스증권에서 보기 ↗</a></div>'

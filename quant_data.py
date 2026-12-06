@@ -153,3 +153,35 @@ def closes(code, days=DAYS):
             errors.append(f"{name}: {str(error)[:60]}")
 
     return [], "", " / ".join(errors) or "가격을 불러오지 못했어요."
+
+
+INDEXES = {"KOSPI": "^KS11", "KOSDAQ": "^KQ11"}
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def index_closes(name="KOSPI"):
+    """(지수 종가 목록, 오류 메시지). 야후 파이낸스 지수 일봉 2년. 실패하면 빈 목록."""
+
+    symbol = INDEXES.get(name, name)
+
+    try:
+        response = requests.get(
+            f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}",
+            params={"range": "2y", "interval": "1d"},
+            headers=wm.YAHOO_HEADERS,
+            timeout=8,
+        )
+
+        if response.status_code != 200:
+            return [], f"야후 응답 {response.status_code}"
+
+        result = response.json()["chart"]["result"][0]
+        rows = [
+            (datetime.datetime.fromtimestamp(ts, wm.KST).date(), close)
+            for ts, close in zip(result.get("timestamp") or [], result["indicators"]["quote"][0].get("close") or [])
+            if close
+        ]
+
+        return sorted(rows), "" if rows else "지수 데이터가 비어 있어요."
+    except Exception as error:
+        return [], str(error)[:80]

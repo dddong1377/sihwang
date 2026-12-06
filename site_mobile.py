@@ -64,3 +64,7 @@ html body .stApp {_ROW5}{_NEST}:has(input) {_C} {_C}:last-child{{flex:0 0 52px!i
 /* 그 위의 머리글 줄(종목·현재가·등락률…)은 숨김 */
 html body .stApp {_ROW5}{_NEST}:has([data-testid="stCaptionContainer"]):not(:has(input)){{display:none!important}}
 """
+
+# 토너먼트 화면(st-key-arena_ 컨테이너가 있는 페이지)은 arena_mobile.py 가 따로 맡으므로 여기 규칙은 적용하지 않습니다.
+_SCOPE = 'html body .stApp:not(:has([class*="st-key-arena_"]))'
+CSS = CSS.replace("html body .stApp ", _SCOPE + " ")

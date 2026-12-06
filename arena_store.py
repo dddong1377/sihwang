@@ -76,6 +76,7 @@ def blank():
         "picks": {},
         "prizes": {"list": list(DEFAULT_PRIZES), "current": None, "weekly_current": None},
         "shop": {},   # 닉네임키 → 스킨·칭호 보유/장착/구매 기록 (arena_skins 참고)
+        "invest": {},   # 닉네임키 → {"trades": [주문 기록]} 자유 모의 주식 투자 (arena_invest 참고)
     }
 
 

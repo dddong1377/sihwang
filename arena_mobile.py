@@ -34,10 +34,33 @@ def hero(date_text):
     )
 
 
-_NAV = (
-    'html body .stApp .st-key-%s [data-baseweb="tab-list"]'
-    ':not([data-testid="stTabs"] [data-testid="stTabs"] [data-baseweb="tab-list"])' % NAV_KEY
-)
+_NAV = "html body .stApp .ar-bnav"   # 아래쪽 탭바: NAV_JS 가 탭 글자('대결'·'상점')로 찾아 이 클래스를 붙입니다
+
+# 화면에 숨은 작은 조각으로 실행됩니다. 하는 일: ① 메인 탭 줄에 ar-bnav 클래스를 붙임
+# ② 화면 고정(position:fixed)을 막는 조상 요소의 transform/filter 등을 풀어 줌 (스트림릿 버전에 따라 있을 수 있음)
+NAV_JS = """
+<script>
+(function(){
+  var P; try{P=window.parent.document}catch(e){return}
+  function run(){
+    var lists=[].slice.call(P.querySelectorAll('[role="tablist"]'));
+    var nav=lists.filter(function(l){var t=l.textContent||'';return t.indexOf('대결')>-1&&t.indexOf('상점')>-1})[0];
+    if(!nav) return;
+    if(!nav.classList.contains('ar-bnav')) nav.classList.add('ar-bnav');
+    var el=nav.parentElement;
+    while(el&&el!==P.body&&el!==P.documentElement){
+      var cs=P.defaultView.getComputedStyle(el);
+      if(cs.transform!=='none'||cs.filter!=='none'||cs.perspective!=='none'||/paint|layout|strict|content/.test(cs.contain)||/transform|filter/.test(cs.willChange)){
+        ['transform','filter','perspective'].forEach(function(k){el.style.setProperty(k,'none','important')});
+        el.style.setProperty('contain','none','important');el.style.setProperty('will-change','auto','important');
+      }
+      el=el.parentElement;
+    }
+  }
+  run(); setInterval(run,700);
+})();
+</script>
+"""
 
 CSS = f"""
 /* ---------- 바탕·여백·글자 ---------- */
@@ -82,6 +105,8 @@ html body .stApp [data-testid="stHeader"]{{height:2.4rem}}
 display:flex!important;flex-wrap:nowrap!important;gap:0!important;margin:0!important;overflow:visible!important;
 padding:6px 6px calc(6px + env(safe-area-inset-bottom))!important;
 background:rgba(13,13,16,.97)!important;border-top:1px solid #2a2a30!important;box-shadow:0 -6px 20px rgba(0,0,0,.45)}}
+/* 숨은 조각(iframe)이 차지하는 줄 없애기 */
+html body .stApp [data-testid="stElementContainer"]:has(iframe[height="0"]){{display:none}}
 {_NAV} button[data-baseweb="tab"]{{flex:1 1 0!important;min-width:0!important;height:48px!important;
 border:0!important;border-radius:12px!important;background:transparent!important;padding:0 2px!important;justify-content:center}}
 {_NAV} button[data-baseweb="tab"][aria-selected="true"]{{background:#3a1a08!important}}

@@ -1815,6 +1815,13 @@ def main():
     if on_phone:   # 아래쪽 탭바 (엄지로 닿는 곳)
         with st.container(key=mobile.NAV_KEY):
             tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(tab_names(*mobile.TAB_LABELS))
+
+        try:
+            import streamlit.components.v1 as components
+
+            components.html(mobile.NAV_JS, height=0)
+        except Exception:
+            pass
     else:
         tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(
             tab_names("🎯 오늘의 대결", "📋 결과·내 기록", "📊 내 통계", "🏆 랭킹", "🛒 상점", "🔧 관리자")
