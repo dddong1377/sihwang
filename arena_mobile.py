@@ -13,7 +13,7 @@
 
 import device
 
-TAB_LABELS = ["🎯 대결", "📋 결과", "📊 내 통계", "🏆 랭킹", "🔧 관리"]
+TAB_LABELS = ["🎯 대결", "📋 결과", "📊 통계", "🏆 랭킹", "🛒 상점", "🔧 관리"]
 
 NAV_KEY = "arena_nav"      # 아래쪽 탭바를 감싸는 컨테이너 키
 ACCT_KEY = "arena_acct"    # 로그인 상태 줄 컨테이너 키
@@ -85,7 +85,7 @@ background:rgba(13,13,16,.97)!important;border-top:1px solid #2a2a30!important;b
 {_NAV} button[data-baseweb="tab"]{{flex:1 1 0!important;min-width:0!important;height:48px!important;
 border:0!important;border-radius:12px!important;background:transparent!important;padding:0 2px!important;justify-content:center}}
 {_NAV} button[data-baseweb="tab"][aria-selected="true"]{{background:#3a1a08!important}}
-{_NAV} button[data-baseweb="tab"] p{{font-size:12.5px!important;white-space:nowrap}}
+{_NAV} button[data-baseweb="tab"] p{{font-size:11.5px!important;white-space:nowrap}}
 
 /* ---------- 대결 카드: [제목] 위 · A | VS | B 아래 (flex: 칸 높이가 달라도 서로 겹치지 않음) ---------- */
 html body .stApp [class*="st-key-arena_card_"]{{display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;

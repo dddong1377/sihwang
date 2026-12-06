@@ -75,6 +75,7 @@ def blank():
         "rounds": {},
         "picks": {},
         "prizes": {"list": list(DEFAULT_PRIZES), "current": None, "weekly_current": None},
+        "shop": {},   # 닉네임키 → 스킨·칭호 보유/장착/구매 기록 (arena_skins 참고)
     }
 
 

@@ -31,6 +31,8 @@ try:
     import arena_info
     import arena_mobile as mobile
     import arena_fix
+    import arena_skins as skins
+    import arena_shop_ui as shop
     import arena_prices
     from weekly_market import fetch_cap_top
 except Exception as exc:
@@ -1102,12 +1104,15 @@ def render_lp_board(data, nick, minimum):
 def render_ranking(data, nick=None):
     today = now_kst().date()
 
-    tab_season, tab_month, tab_all = st.tabs(
-        tab_names("🗓 시즌 (월간 누적)", "최근 30일", "이번 달 티어")
+    tab_season, tab_month, tab_all, tab_money = st.tabs(
+        tab_names("🗓 시즌 (월간 누적)", "최근 30일", "이번 달 티어", "💰 수익률")
     )
 
     with tab_season:
         render_season(data, nick)
+
+    with tab_money:
+        shop.render_money_board(data, nick, today)
 
     views = (
         (tab_month, "month", (today - datetime.timedelta(days=30)).isoformat(), "최근 30일 · 보정 점수 순"),
@@ -1401,6 +1406,13 @@ def render_mystats(data, nick):
 
     key = store.nick_key(nick)
     now = now_kst()
+
+    # 모의 계좌 · 꾸미기 · 업적 (업적은 달성하는 순간 저장되어 영구 해방)
+    lp_now = (tier._STATS.get(nick) or {}).get("lp", 0)
+    values = shop.sync(data, nick, lp_now)
+    shop.render_account(data, nick, now.date())
+    shop.render_customize(data, nick, values)
+
     stats = logic.deep_stats(data, key)
 
     if not stats:
@@ -1743,6 +1755,7 @@ def main():
         data, round_error = ensure_round(day)
 
     ui.set_avatars(data.get("users"))
+    skins.set_equipped(data)
     apply_tiers(data)
 
     judged_at = st.session_state.get("arena_judge_at")
@@ -1752,11 +1765,12 @@ def main():
     if st.session_state.get("arena_judge_at") != judged_at:
         data = store.load()
         ui.set_avatars(data.get("users"))
+        skins.set_equipped(data)
         apply_tiers(data)
 
     # 티어 날개 그림(지금 참가자들이 가진 티어 것만)
     md(tier.css())
-    md(f"<style>{arena_info.CSS}</style>")
+    md(f"<style>{arena_info.CSS}{skins.CSS}</style>")
     on_phone = mobile.is_mobile()
 
     if on_phone:   # 휴대폰 전용 화면: PC 화면과 CSS·배치가 따로 있습니다 (arena_mobile.py)
@@ -1800,10 +1814,10 @@ def main():
 
     if on_phone:   # 아래쪽 탭바 (엄지로 닿는 곳)
         with st.container(key=mobile.NAV_KEY):
-            tab_play, tab_result, tab_stats, tab_rank, tab_admin = st.tabs(tab_names(*mobile.TAB_LABELS))
+            tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(tab_names(*mobile.TAB_LABELS))
     else:
-        tab_play, tab_result, tab_stats, tab_rank, tab_admin = st.tabs(
-            tab_names("🎯 오늘의 대결", "📋 결과·내 기록", "📊 내 통계", "🏆 랭킹", "🔧 관리자")
+        tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(
+            tab_names("🎯 오늘의 대결", "📋 결과·내 기록", "📊 내 통계", "🏆 랭킹", "🛒 상점", "🔧 관리자")
         )
 
     with tab_play:
@@ -1821,6 +1835,9 @@ def main():
 
     with tab_rank:
         render_ranking(data, nick)
+
+    with tab_shop:
+        shop.render_shop(data, nick, now.date())
 
     with tab_admin:
         render_admin(data)
