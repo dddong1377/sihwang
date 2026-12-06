@@ -8,3 +8,4 @@ reportlab
 pdfplumber
 pypdfium2
 pillow
+gs-quant
