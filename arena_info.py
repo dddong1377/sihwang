@@ -283,11 +283,21 @@ def fetch_info(symbol, name, today):
     """{name, symbol, url, cap, day_pct, week_pct, disclosures, news}. 못 구한 항목은 빈 값."""
 
     info = {"name": name, "symbol": symbol, "url": toss_url(symbol), "cap": "", "day_pct": None, "week_pct": None,
-            "disclosures": [], "news": []}
+            "disclosures": [], "news": [], "vol": None, "mdd": None, "risk_days": 0}
     last = None
 
     try:
-        info["day_pct"], info["week_pct"], last = returns_from_closes(arena_prices.closes_naver(symbol), today)
+        closes = arena_prices.closes_naver(symbol)
+        info["day_pct"], info["week_pct"], last = returns_from_closes(closes, today)
+    except Exception:
+        closes = []
+
+    try:  # 최근 며칠 가격으로 본 변동성·낙폭 (퀀트 계산: gs-quant 가 있으면 그것을, 없으면 자체 계산)
+        import quant_calc
+
+        series = quant_calc.to_series([(day, close) for day, close in closes if day < today])
+        info["vol"], info["mdd"] = quant_calc.short_risk(series) if len(series) >= 6 else (None, None)
+        info["risk_days"] = len(series)
     except Exception:
         pass
 
@@ -337,6 +347,7 @@ CSS = (
     "@media (pointer:coarse) and (any-hover:none){.ar-pop{display:none!important}}"
     ".ar-pop .pn{font-size:15px;font-weight:800;color:#fff}.ar-pop .pc{margin-top:2px;color:#a3a3ab;font-size:12px}"
     ".ar-pop .pg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 2px;padding:8px 0;border-top:1px solid #2a2a30;border-bottom:1px solid #2a2a30}"
+    ".ar-pop .pg2{grid-template-columns:repeat(2,1fr);margin-top:0;border-top:0}"
     ".ar-pop .pg div{display:flex;flex-direction:column;gap:2px}.ar-pop .pg span{font-size:10.5px;color:#8b8b93}"
     ".ar-pop .pg b{font-size:13px;font-weight:800;color:#eee;font-variant-numeric:tabular-nums}"
     ".ar-pop .up{color:#ff5a5f!important}.ar-pop .dn{color:#4c8dff!important}"
@@ -348,6 +359,10 @@ CSS = (
     ".ar-pop .go{display:block;margin-top:12px;padding:9px 0;border-radius:10px;background:#0064ff;color:#fff!important;text-align:center;"
     "font-weight:800;font-size:13px;text-decoration:none}.ar-pop .go:hover{background:#1a73ff}"
 )
+
+
+def _plain(value, suffix=""):
+    return "-" if value is None else f"{value:.1f}{suffix}"
 
 
 def _pct(value):
@@ -387,6 +402,8 @@ def popup(info, side):
         f'<div class="pg"><div><span>시가총액</span><b>{html.escape(info["cap"]) or "-"}</b></div>'
         f'<div><span>어제</span>{_pct(info["day_pct"])}</div>'
         f'<div><span>최근 일주일</span>{_pct(info["week_pct"])}</div></div>'
+        f'<div class="pg pg2"><div><span>변동성(연, 최근 {info.get("risk_days", 0)}일)</span><b>{_plain(info.get("vol"), "%")}</b></div>'
+        f'<div><span>최대 낙폭</span><b>{_plain(info.get("mdd"), "%")}</b></div></div>'
         f'<div class="ph">최근 공시</div>{_list(info["disclosures"], "최근 공시가 없어요")}'
         f'<div class="ph">최근 뉴스</div>{_list(info["news"], "불러온 뉴스가 없어요")}'
         f'<a class="go" href="{html.escape(info["url"], quote=True)}" target="_blank" rel="noopener noreferrer">토스증권에서 보기 ↗</a></div>'
