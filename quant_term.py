@@ -366,6 +366,8 @@ def _sizing_and_order(nick, summary, m, today, inv, iv, data):
 
     st.markdown("##### 손절·익절 규칙")
     iv.rule_editor(nick, data, m["code"], m["name"], held)
+    iv.pending_form(nick, data, m["code"], m["name"], m["last"])
+    iv.saved_panel(nick, data)
 
 
 def _daily(series):
