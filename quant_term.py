@@ -366,7 +366,11 @@ def _sizing_and_order(nick, summary, m, today, inv, iv, data):
 
     st.markdown("##### 손절·익절 규칙")
     iv.rule_editor(nick, data, m["code"], m["name"], held)
+    with st.expander("📊 롱·숏 (레버리지) 진입"):
+        iv.margin_form(nick, data, today, m["code"], m["name"], price, summary)
+
     iv.pending_form(nick, data, m["code"], m["name"], m["last"])
+    iv.margin_panel(nick, data, summary, today)
     iv.saved_panel(nick, data)
 
 
@@ -571,7 +575,7 @@ def render(load, days, rf, now=None):
     holdings = []
 
     if data is not None:
-        held_codes = list(inv.replay(inv.trades_of(data, key, inv.month_text(today.year, today.month)))[0])
+        held_codes = inv.codes_of(data, key, inv.month_text(today.year, today.month))
         prices = iv.live_prices(held_codes)
         summary = inv.summary(data, key, today.year, today.month, prices.get)
         holdings = summary["holdings"]
