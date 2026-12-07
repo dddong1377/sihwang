@@ -25,21 +25,21 @@ CSS = """
 .qt-strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:4px 0 10px}
 .qt-c,.qt-p{background:#0a0e13;border:1px solid #1c2733;border-radius:10px;color:#cfe3ff;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .qt-c{padding:7px 9px}.qt-p{padding:10px 12px;margin:6px 0}
-.qt-l{font-size:9.5px;letter-spacing:.09em;color:#58748f;text-transform:uppercase}
+.qt-l{font-size:11.6px;letter-spacing:.09em;color:#8fb0cf;text-transform:uppercase}
 .qt-v{font-size:15px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.qt-s{font-size:10.5px;color:#6f8aa3;margin-top:1px}
+.qt-s{font-size:12.8px;color:#a0bad3;margin-top:1px}
 .qt-up{color:#ff6b6b}.qt-dn{color:#5aa2ff}.qt-ok{color:#38e08c}.qt-warn{color:#ffb454}
-.qt-live{font-size:9px;color:#38e08c;border:1px solid #1f5c43;border-radius:4px;padding:0 4px;margin-left:6px}
+.qt-live{font-size:11px;color:#38e08c;border:1px solid #1f5c43;border-radius:4px;padding:0 4px;margin-left:6px}
 .qt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px;margin:6px 0}
 .qt-t{border-radius:10px;padding:8px 9px;color:#fff;font-family:ui-monospace,Menlo,Consolas,monospace;border:1px solid rgba(255,255,255,.08)}
-.qt-t .n{font-size:11.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qt-t .n{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qt-t .k{font-size:21px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15}
-.qt-t .m{font-size:10px;opacity:.85;line-height:1.35}
+.qt-t .m{font-size:12.2px;opacity:.85;line-height:1.35}
 .t3{background:#9c2430}.t2{background:#7a2a33}.t1{background:#4a2a30}.t0{background:#1b2430}
 .d1{background:#2a3550}.d2{background:#25407a}.d3{background:#1f4aa8}
 .qt-bar{height:6px;border-radius:4px;background:#16202b;overflow:hidden;margin-top:5px}.qt-bar i{display:block;height:100%;background:#38e08c}
-.qt-tbl{width:100%;border-collapse:collapse;font-size:12px}.qt-tbl td,.qt-tbl th{padding:5px 6px;border-bottom:1px solid #16202b;text-align:right;white-space:nowrap}
-.qt-tbl th{color:#58748f;font-weight:500;font-size:10.5px}.qt-tbl td:first-child,.qt-tbl th:first-child{text-align:left}
+.qt-tbl{width:100%;border-collapse:collapse;font-size:14.6px}.qt-tbl td,.qt-tbl th{padding:5px 6px;border-bottom:1px solid #16202b;text-align:right;white-space:nowrap}
+.qt-tbl th{color:#8fb0cf;font-weight:500;font-size:12.8px}.qt-tbl td:first-child,.qt-tbl th:first-child{text-align:left}
 .qt-wrap{overflow-x:auto}
 @media (max-width:700px){.qt-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.qt-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style>
@@ -219,8 +219,8 @@ def attractor_svg(series, window=150, w=360, h=280, framed=True):
     now = frame.iloc[-1]
     label = f"NOW 모멘텀 {now.iloc[0]:+.1f}% · 변동성 {now.iloc[1]:.0f}% · 낙폭 {now.iloc[2]:.1f}%"
     axes = (
-        f'<text x="8" y="14" font-size="{fs}" fill="#58748f">PHASE-SPACE · 모멘텀(20일)×변동성×낙폭</text>'
-        f'<text x="8" y="{h - 8}" font-size="{fs}" fill="#58748f">파랑=과거 → 주황=최근</text>'
+        f'<text x="8" y="14" font-size="{fs}" fill="#8fb0cf">PHASE-SPACE · 모멘텀(20일)×변동성×낙폭</text>'
+        f'<text x="8" y="{h - 8}" font-size="{fs}" fill="#8fb0cf">파랑=과거 → 주황=최근</text>'
     )
 
     return (
@@ -396,7 +396,7 @@ def _status_panel(summary, mets, index_series):
         badge = '<span class="qv-badge">SAFE</span>' if summary["free"] > 0 else '<span class="qv-badge a">LOCKED</span>'
         body = (
             f'<div class="qv-big">{summary["equity"] / 10000:,.0f}<small>만</small></div>'
-            f'<div class="{_tone_cls(summary["ret"])}" style="font-size:12px;margin-top:6px">{arrow} {summary["ret"]:+.2f}% · SEASON</div>'
+            f'<div class="{_tone_cls(summary["ret"])}" style="font-size:14.6px;margin-top:6px">{arrow} {summary["ret"]:+.2f}% · SEASON</div>'
             f'<div class="qv-kv"><div>투자 가능<b class="ok">{summary["free"] / 10000:,.0f}만</b></div><div>주식 평가<b>{summary["value"] / 10000:,.0f}만</b></div>'
             f'<div>현금<b>{summary["cash"] / 10000:,.0f}만</b></div><div>시즌 거래<b>{len(summary["trades"])}건</b></div></div>'
             f'<div class="qv-h" style="margin:12px 0 4px"><b>MODEL EDGE</b></div><div class="{_tone_cls(summary["ret"])}" style="font-size:19px;font-weight:800">{summary["ret"]:+.2f}pp{badge}</div>'
@@ -412,7 +412,7 @@ def _status_panel(summary, mets, index_series):
     down = sum(1 for x in scores if x < 0)
     spark = qv.svg_spark(list(index_series.iloc[-120:].values), height=48, color=qv.CYAN) if len(index_series) > 5 else ""
     body = (
-        f'<div class="qv-big">{avg:+.1f}</div><div style="font-size:11px;color:#58748f;margin-top:6px">평균 신호 점수 · {len(mets)}종목</div>'
+        f'<div class="qv-big">{avg:+.1f}</div><div style="font-size:13.4px;color:#8fb0cf;margin-top:6px">평균 신호 점수 · {len(mets)}종목</div>'
         f'<div class="qv-kv"><div>강세<b class="up">{up}</b></div><div>약세<b class="dn">{down}</b></div></div>'
         f'<div class="qv-cap">토너먼트에서 로그인하면 내 계좌(총자산·투자 가능 금액)가 이 패널에 연결돼요.</div><div style="margin-top:8px">{spark}</div>'
     )
@@ -441,7 +441,7 @@ def _feed_panel(sel, now):
     day = sel["day"] or 0
     head = (
         f'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px"><span style="font-size:20px;font-weight:800">{sel["last"]:,.0f}</span>'
-        f'<span class="{_tone_cls(day)}" style="font-size:12px">{day:+.2f}% · ±{_f(sel["band"], 1)}%/일</span></div>'
+        f'<span class="{_tone_cls(day)}" style="font-size:14.6px">{day:+.2f}% · ±{_f(sel["band"], 1)}%/일</span></div>'
     )
 
     return qv.panel(f'PRICE FEED · {sel["name"]}', head + chart + rows, f'● {sel["label"]} {sel["score"]:+d}', "")
@@ -489,7 +489,7 @@ def dashboard(nick, summary, mets, sel, index_series, regime, now, rules):
     reg_text = (regime["label"] + (" · 고변동" if regime.get("high_vol") else "")) if regime else "-"
     chips = _chip(nick or "GUEST", "g") + _chip(f"KOSPI {reg_text}", "a") + _chip("예치금 500만") + _chip(f"{len(mets)}종목 감시")
     right = (
-        f'<div>KOSPI<b class="{_tone_cls(kpct)}">{_f(kospi, 0)} <span style="font-size:11px">{_f(kpct, 2, True, "%")}</span></b></div>'
+        f'<div>KOSPI<b class="{_tone_cls(kpct)}">{_f(kospi, 0)} <span style="font-size:13.4px">{_f(kpct, 2, True, "%")}</span></b></div>'
         + (f'<div>EQUITY<b>{summary["equity"] / 10000:,.0f}만</b></div><div>FREE<b class="ok">{summary["free"] / 10000:,.0f}만</b></div>' if summary else "")
         + f'<div>TIME<b>{now.strftime("%H:%M")}</b></div>'
     )
@@ -510,7 +510,7 @@ def dashboard(nick, summary, mets, sel, index_series, regime, now, rules):
     out = head + _ticker(events)
 
     if not sel:
-        return out + qv.panel("NO FEED", '<div class="qv-cap" style="font-size:12px">아래 입력칸에 관심 종목을 넣거나 토너먼트 계좌에서 종목을 사면 터미널이 채워져요.</div>')
+        return out + qv.panel("NO FEED", '<div class="qv-cap" style="font-size:14.6px">아래 입력칸에 관심 종목을 넣거나 토너먼트 계좌에서 종목을 사면 터미널이 채워져요.</div>')
 
     out += '<div class="qv-row qv-r3">' + _status_panel(summary, mets, index_series) + _feed_panel(sel, now)
     out += '<div class="qv-stack">' + _life_panel(summary, mets, rules) + _heat_panel(mets) + "</div></div>"
@@ -542,6 +542,9 @@ def dashboard(nick, summary, mets, sel, index_series, regime, now, rules):
     )
 
     return out
+
+
+DEFAULT_WATCH = ["삼성전자", "SK하이닉스", "현대차", "NAVER", "셀트리온", "카카오", "LG에너지솔루션", "삼성바이오로직스"]
 
 
 def render(load, days, rf, now=None):
@@ -597,11 +600,24 @@ def render(load, days, rf, now=None):
                     if code not in [c for c, _ in stocks]:
                         stocks.append((code, s_["name"]))
 
+    using_default = False
+
+    if not stocks:
+        using_default = True
+        for text in DEFAULT_WATCH:
+            code, name = qd.find_stock(text)
+
+            if code:
+                stocks.append((code, name))
+
     stocks = stocks[:14]
     params = signal_settings()
     mets = load_many(load, stocks, days, params) if stocks else []
     by_code = {m["code"]: m for m in mets}
     sel = None
+
+    if using_default and mets:
+        st.caption("관심 종목을 비워 두어서 대형주 8개를 기본으로 보여드려요. 위 칸에 직접 입력하면 바뀝니다.")
 
     if mets:
         pick = st.selectbox("자세히 볼 종목", [m["code"] for m in mets], format_func=lambda c: by_code[c]["name"], key="qt_pick")
