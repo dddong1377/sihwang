@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
+import arena_global as glb
 import arena_wallet as wallet
 
 RESERVE = 5 * wallet.STAKE
@@ -127,7 +128,7 @@ def apply_order(data, key, year, month, order, now_text):
     qty = int(order.get("qty") or 0)
     price = float(order.get("price") or 0)
 
-    if not re.fullmatch(r"\d{6}", code) or side not in ("buy", "sell") or qty < 1 or price <= 0:
+    if not (re.fullmatch(r"\d{6}", code) or glb.is_symbol(code)) or side not in ("buy", "sell") or qty < 1 or price <= 0:
         return "주문 내용이 올바르지 않아요."
 
     if not data["users"].get(key):
@@ -167,6 +168,10 @@ def apply_order(data, key, year, month, order, now_text):
     if order.get("note"):
         row["note"] = str(order["note"])[:12]
 
+    if order.get("usd"):
+        row["usd"] = round(float(order["usd"]), 4)
+        row["fx"] = round(float(order.get("fx") or 0), 2)
+
     trades.append(row)
 
     return ""
@@ -176,14 +181,92 @@ def apply_order(data, key, year, month, order, now_text):
 # 손절 · 익절 규칙 (평균단가 대비 %). 앱이 열려 있을 때만 확인해요 (백그라운드로 감시하지 않음)
 # ---------------------------------------------------------------
 
+MAX_PENDING = 20
+
+
+def pending_of(data, key):
+    return list((((data.get("invest") or {}).get(key) or {}).get("pending")) or [])
+
+
+def add_pending(data, key, code, name, side, qty, trigger, price, now_text, mode="qty"):
+    """예약 주문: trigger 'le'(이 가격 이하가 되면) / 'ge'(이 가격 이상이 되면). 문제가 있으면 안내 문구, 없으면 ''."""
+
+    code = str(code or "")
+    qty = int(qty or 0)
+    price = float(price or 0)
+
+    if mode == "pct" and not 1 <= qty <= 100:
+        return "비율은 1~100% 사이로 정해 주세요."
+
+    if not (re.fullmatch(r"\d{6}", code) or glb.is_symbol(code)) or side not in ("buy", "sell") or trigger not in ("le", "ge") or qty < 1 or price <= 0:
+        return "예약 내용이 올바르지 않아요."
+
+    if not data["users"].get(key):
+        return "회원 정보를 찾지 못했습니다."
+
+    rows = data.setdefault("invest", {}).setdefault(key, {}).setdefault("pending", [])
+
+    if len(rows) >= MAX_PENDING:
+        return f"예약은 최대 {MAX_PENDING}건까지 걸 수 있어요."
+
+    rows.append({"id": uuid.uuid4().hex[:8], "code": code, "name": str(name or code)[:30], "side": side, "qty": qty,
+                 "trigger": trigger, "price": price, "at": now_text, "mode": "pct" if mode == "pct" else "qty"})
+
+    return ""
+
+
+def cancel_pending(data, key, pending_id):
+    rows = ((data.get("invest") or {}).get(key) or {}).get("pending")
+
+    if rows is not None:
+        rows[:] = [r for r in rows if r.get("id") != pending_id]
+
+    return ""
+
+
+def pending_qty(row, price, free, held_qty):
+    """예약 수량. 비율 예약이면 매수는 '투자 가능 금액'의 %만큼, 매도는 '보유 수량'의 %만큼."""
+
+    if row.get("mode") != "pct":
+        return int(row["qty"])
+
+    if row["side"] == "buy":
+        return int(free * row["qty"] / 100 // price) if price else 0
+
+    return max(1, int(held_qty * row["qty"] // 100)) if held_qty else 0
+
+
+def pending_hit(row, price):
+    if not price:
+        return False
+
+    return price <= row["price"] if row["trigger"] == "le" else price >= row["price"]
+
+
+def pending_label(row):
+    if row["side"] == "buy":
+        return "매수 예약" if row["trigger"] == "le" else "돌파 매수 예약"
+
+    return "손절 예약" if row["trigger"] == "le" else "익절 예약"
+
+
+def delete_rule(data, key, code):
+    rules = ((data.get("invest") or {}).get(key) or {}).get("rules")
+
+    if rules is not None:
+        rules.pop(str(code), None)
+
+    return ""
+
+
 def rules_of(data, key):
     return dict((((data.get("invest") or {}).get(key) or {}).get("rules")) or {})
 
 
-def set_rule(data, key, code, stop, take, auto):
+def set_rule(data, key, code, stop, take, auto, stop_sell=100, take_sell=100):
     """stop: 음수 % (예 -8), take: 양수 % (예 15). 둘 다 비면 규칙 삭제. 문제가 있으면 안내 문구, 없으면 ''."""
 
-    if not re.fullmatch(r"\d{6}", str(code)):
+    if not (re.fullmatch(r"\d{6}", str(code)) or glb.is_symbol(str(code))):
         return "종목 코드가 올바르지 않아요."
 
     stop = None if stop in (None, 0) else float(stop)
@@ -201,13 +284,16 @@ def set_rule(data, key, code, stop, take, auto):
     if stop is None and take is None:
         rules.pop(str(code), None)
     else:
-        rules[str(code)] = {"stop": stop, "take": take, "auto": bool(auto)}
+        stop_sell = max(1, min(100, int(stop_sell or 100)))
+        take_sell = max(1, min(100, int(take_sell or 100)))
+        rules[str(code)] = {"stop": stop, "take": take, "auto": bool(auto), "stop_sell": stop_sell, "take_sell": take_sell}
 
     return ""
 
 
 def breaches(holdings, rules):
-    """보유 종목 중 규칙에 걸린 것 [{code, name, kind('stop'|'take'), pct, level, qty, auto}]. 현재가를 못 구한 종목은 건너뜀."""
+    """보유 종목 중 규칙에 걸린 것 [{code, name, kind, pct, level, qty, auto, sell_pct, remain}]. 현재가를 못 구한 종목은 건너뜀.
+    일부만 매도하는 규칙(예 50%)은 한 번 실행하면 '남은 수량'을 기록해 두고, 더 사서 수량이 늘기 전엔 다시 실행하지 않아요."""
 
     out = []
 
@@ -220,11 +306,29 @@ def breaches(holdings, rules):
         stop, take = rule.get("stop"), rule.get("take")
         kind = "stop" if stop is not None and h["pct"] <= stop else "take" if take is not None and h["pct"] >= take else None
 
-        if kind:
-            out.append({"code": h["code"], "name": h["name"], "kind": kind, "pct": h["pct"], "level": stop if kind == "stop" else take,
-                        "qty": h["qty"], "auto": bool(rule.get("auto"))})
+        if not kind:
+            continue
+
+        done = rule.get(kind + "_done")
+
+        if done is not None and h["qty"] <= done:
+            continue
+
+        sell_pct = int(rule.get(kind + "_sell") or 100)
+        qty = h["qty"] if sell_pct >= 100 else max(1, h["qty"] * sell_pct // 100)
+        out.append({"code": h["code"], "name": h["name"], "kind": kind, "pct": h["pct"], "level": stop if kind == "stop" else take,
+                    "qty": qty, "auto": bool(rule.get("auto")), "sell_pct": sell_pct, "remain": h["qty"] - qty})
 
     return out
+
+
+def mark_done(data, key, code, kind, remain):
+    rule = (((data.get("invest") or {}).get(key) or {}).get("rules") or {}).get(str(code))
+
+    if rule is not None:
+        rule[kind + "_done"] = int(remain)
+
+    return ""
 
 
 # ---------------------------------------------------------------
@@ -239,7 +343,10 @@ def _num(value):
 
 
 def quote(code):
-    """{name, price, change, pct, status, time} 또는 None. 장중엔 현재가, 마감 후엔 종가."""
+    """{name, price, change, pct, status, time} 또는 None. 장중엔 현재가, 마감 후엔 종가. 해외 심볼은 원화로 환산."""
+
+    if glb.is_symbol(code):
+        return glb.quote(code)
 
     try:
         response = requests.get(f"https://m.stock.naver.com/api/stock/{code}/basic", headers=_HEAD, timeout=6)
@@ -289,10 +396,11 @@ def search(query, limit=8):
 
         return [(code, found["name"] if found else code, "")]
 
+    ascii_name = bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9.\- ]{0,19}", query))
+    out = []
+
     try:
         response = requests.get("https://ac.stock.naver.com/ac", params={"q": query, "target": "stock"}, headers=_HEAD, timeout=6)
-        out = []
-
         for item in (response.json().get("items") or []):
             code = str(item.get("code") or "")
 
@@ -302,9 +410,14 @@ def search(query, limit=8):
             if len(out) >= limit:
                 break
 
-        return out
     except Exception:
-        return []
+        pass
+
+    if ascii_name and len(out) < limit:
+        seen = {c for c, _, _ in out}
+        out += [r for r in (glb.search(query) or []) if r[0] not in seen][: limit - len(out)]
+
+    return out
 
 
 def quotes(codes):
