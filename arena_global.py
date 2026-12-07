@@ -224,3 +224,66 @@ def index_closes(symbol):
         )
     except Exception:
         return []
+
+
+# --- 코인: 업비트 원화 시세 (실시간에 가까움, 실패하면 야후 달러 시세 × 환율) -------------------
+
+def _upbit(path, params):
+    r = requests.get("https://api.upbit.com/v1/" + path, params=params, headers=_HEAD, timeout=5)
+
+    return r.json() if r.ok else None
+
+
+def coin_quote(market, name=""):
+    """market 예: 'KRW-BTC'. 원화 가격 그대로."""
+
+    try:
+        rows = _upbit("ticker", {"markets": market})
+        row = rows[0]
+        price = float(row["trade_price"])
+
+        return {
+            "name": name or market, "price": price, "change": float(row.get("signed_change_price") or 0.0),
+            "pct": float(row.get("signed_change_rate") or 0.0) * 100, "status": "OPEN",
+            "time": datetime.datetime.fromtimestamp(int(row.get("timestamp") or 0) / 1000).strftime("%Y-%m-%d %H:%M:%S") if row.get("timestamp") else "",
+            "global": True, "idx": True, "source": "업비트",
+        }
+    except Exception:
+        pass
+
+    rate = fx()
+    got = index_quote(market.split("-")[1] + "-USD", name) if rate else None
+
+    if got:
+        got.update({"price": got["price"] * rate, "change": got["change"] * rate, "source": "야후×환율"})
+
+    return got
+
+
+def coin_closes(market):
+    try:
+        rows = _upbit("candles/days", {"market": market, "count": 200}) or []
+
+        return sorted((datetime.date.fromisoformat(r["candle_date_time_kst"][:10]), float(r["trade_price"])) for r in rows)
+    except Exception:
+        return []
+
+
+def intraday(code):
+    """실시간 차트의 첫 화면용 최근 1분봉 [(ms, 가격)] (오래된 순). 못 받으면 []."""
+
+    import arena_index as ix
+
+    try:
+        if ix.is_coin(code):
+            rows = _upbit("candles/minutes/1", {"market": ix.symbol_of(code), "count": 120}) or []
+
+            return sorted((int(r["timestamp"]), float(r["trade_price"])) for r in rows)
+
+        r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{ix.symbol_of(code)}", params={"range": "1d", "interval": "1m"}, headers=_HEAD, timeout=7)
+        res = r.json()["chart"]["result"][0]
+        pts = [(int(ts) * 1000, float(c)) for ts, c in zip(res.get("timestamp") or [], res["indicators"]["quote"][0].get("close") or []) if c]
+
+        return pts[-120:]
+    except Exception:
+        return []

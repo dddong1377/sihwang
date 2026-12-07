@@ -1,6 +1,7 @@
 """자유 주식 투자 화면 (상점 탭 안의 '주식 투자'). 계산은 arena_invest.py."""
 
 import datetime
+import time
 from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
@@ -87,6 +88,9 @@ def cached_closes(code):
     """[(날짜, 종가)] 1년. 못 받으면 []."""
 
     try:
+        if ix.is_coin(code):
+            return glb.coin_closes(ix.symbol_of(code))
+
         if ix.is_index(code):
             return glb.index_closes(ix.symbol_of(code))
 
@@ -882,6 +886,129 @@ def _set_margin(percent):
     st.session_state["iv_ix_amt"] = float(st.session_state.get("iv_ix_free", 0.0)) * percent / 100
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def cached_intraday(code):
+    return glb.intraday(code)
+
+
+def _live_fragment(func):
+    """2초마다 스스로 다시 그리는 조각 (지원하지 않는 버전이면 일반 함수)."""
+
+    maker = getattr(st, "fragment", None)
+
+    if maker:
+        try:
+            return maker(run_every=2)(func)
+        except TypeError:
+            pass
+
+    return func
+
+
+def _drag_trade(nick, code, name, ev, ticks, lev, amount, today):
+    """드래그 한 번 = 진입(눌렀을 때 시세) → 청산(뗀 순간 현재가). 한 번의 저장으로 기록해요."""
+
+    key = store.nick_key(nick)
+    direction = ev.get("dir")
+    now_ms = int(time.time() * 1000)
+    entry = next((p for t, p in ticks if t == ev.get("t0")), None)
+    base = {"id": ev.get("id")}
+
+    if direction not in ("long", "short") or entry is None or now_ms - int(ev.get("t0") or 0) > 10 * 60 * 1000:
+        return {**base, "text": "시세 기록을 찾지 못해 취소했어요", "tone": "lose"}
+
+    fresh = inv.quote(code)
+
+    if not fresh:
+        return {**base, "text": "현재가를 불러오지 못해 취소했어요", "tone": "lose"}
+
+    exit_price = fresh["price"]
+    qty = amount * lev / entry
+    now_text = datetime.datetime.now(KST).isoformat(timespec="seconds")
+    order = {"code": code, "name": name, "dir": direction, "lev": lev, "qty": qty, "price": entry, "rule": {}}
+
+    def mutate(d):
+        problem = inv.apply_margin_open(d, key, today.year, today.month, order, now_text)
+
+        if problem:
+            return problem
+
+        row = d["invest"][key]["margin"][-1]
+
+        return mg.close_position(d, key, row["id"], exit_price, "드래그", 100, now_text)
+
+    try:
+        problem = store.update(mutate)
+    except Exception as error:
+        problem = f"저장 실패: {str(error)[:100]}"
+
+    if problem:
+        return {**base, "text": problem[:60], "tone": "lose"}
+
+    pnl = mg.pnl_of({"entry": entry, "qty": qty, "dir": direction, "margin": amount}, exit_price)
+    side = "롱" if direction == "long" else "숏"
+
+    return {**base, "text": f"{side} {lev}배 청산 {wallet.short_won(pnl, sign=True)}", "tone": "win" if pnl >= 0 else "lose"}
+
+
+@_live_fragment
+def drag_live(nick, code, name, today):
+    """실시간 차트 + 드래그 트레이딩. 켜져 있을 때만 2초마다 시세를 받아요."""
+
+    try:
+        from arena_drag import drag_chart
+    except Exception as error:
+        st.error(f"드래그 차트를 불러오지 못했어요: {str(error)[:80]} (arena_drag.py와 arena_drag_chart 폴더를 확인해 주세요)")
+
+        return
+
+    state = st.session_state
+    tick_key = f"iv_tk_{code}"
+    on = bool(state.get("iv_dr_on"))
+
+    if tick_key not in state:
+        state[tick_key] = [[t, p] for t, p in cached_intraday(code)]
+
+    ticks = state[tick_key]
+
+    if on:
+        fresh = inv.quote(code)
+
+        if fresh:
+            ticks.append([int(time.time() * 1000), fresh["price"]])
+            del ticks[:-300]
+
+    lev = int(state.get("iv_dr_lev") or 5)
+    amount = float(state.get("iv_dr_amt") or 1_000_000)
+    ev = drag_chart(ticks, lev, amount, ix.NAMES.get(code, code), f"{lev}배 · 증거금 {wallet.short_won(amount)}", state.get(f"iv_dr_res_{code}"), enabled=on, key=f"iv_drag_{code}")
+    done = state.setdefault("iv_dr_done", set())
+
+    if on and ev and ev.get("id") and ev["id"] not in done:
+        done.add(ev["id"])
+        state[f"iv_dr_res_{code}"] = _drag_trade(nick, code, name, ev, ticks, lev, amount, today)
+        cached_quote.clear()
+        st.rerun()
+
+
+def render_drag(nick, today, code, name, free):
+    md(ui.frag(ui.section("드래그 트레이딩", "🖱")))
+    st.caption("차트를 누른 채로 **위로 올리면 롱, 아래로 내리면 숏**을 잡고, **손을 떼면 그 가격에 청산**돼요. 손익은 증거금 × 레버리지 기준이에요.")
+    c1, c2 = st.columns(2)
+    c1.slider("레버리지(배)", 1, mg.MAX_LEV, 5, key="iv_dr_lev")
+    c2.number_input("증거금(원)", min_value=10_000.0, max_value=float(max(free, 10_000.0)), value=float(min(1_000_000, max(free, 10_000))), step=100_000.0, key="iv_dr_amt")
+    on = st.toggle("실시간 차트 켜기 (2초마다 시세 갱신)", key="iv_dr_on")
+
+    if free < 10_000:
+        st.warning("투자 가능 금액이 부족해요. (예치금 500만원은 남겨야 해요)")
+
+    drag_live(nick, code, name, today)
+
+    if not on:
+        st.caption("위 스위치를 켜면 차트가 움직이고 드래그할 수 있어요. 다른 화면을 볼 때는 꺼 두면 시세 조회를 아껴요.")
+
+    st.caption("코인은 업비트 원화 시세(약 2초 간격)를 써서 가장 잘 움직여요. 지수는 야후 시세라 지연되거나 장이 닫혀 있으면 거의 안 움직여요.")
+
+
 def render_index(data, nick, today, summary):
     """지수·코인 선물 (롱·숏 + 레버리지). 증거금(원)을 정하면 레버리지를 곱한 금액만큼 포지션을 잡아요."""
 
@@ -937,6 +1064,8 @@ def render_index(data, nick, today, summary):
     if st.button(label, key="iv_ix_go", type="primary", use_container_width=True, disabled=free < 10_000 or amount > free):
         problem = _margin_open(nick, code, name, qty, lev, direction, today, rule if (rule["stop"] or rule["take"]) else None)
         _after(problem, f"{name} {label} 완료")
+
+    render_drag(nick, today, code, name, free)
 
     with st.expander("⏰ 가격 예약 (이 가격에 닿으면 진입)"):
         trig_text = st.radio("조건", ["이 가격 이하가 되면", "이 가격 이상이 되면"], horizontal=True, key="iv_ixt")

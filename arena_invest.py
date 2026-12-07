@@ -395,6 +395,9 @@ def _num(value):
 def quote(code):
     """{name, price, change, pct, status, time} 또는 None. 장중엔 현재가, 마감 후엔 종가. 해외 심볼은 원화로 환산."""
 
+    if ix.is_coin(code):
+        return glb.coin_quote(ix.symbol_of(code), ix.NAMES.get(code, ""))
+
     if ix.is_index(code):
         return glb.index_quote(ix.symbol_of(code), ix.NAMES.get(code, ""))
 
