@@ -9,6 +9,7 @@ import streamlit as st
 
 import arena_global as glb
 import arena_invest as inv
+import arena_margin as mg
 import arena_store as store
 import arena_ui as ui
 import arena_wallet as wallet
@@ -103,8 +104,7 @@ def price_table(data, keys, year, month, today):
     codes = []
 
     for key in keys:
-        positions, _ = inv.replay(inv.trades_of(data, key, month_key))
-        codes.extend(positions)
+        codes.extend(inv.codes_of(data, key, month_key))
 
     codes = list(dict.fromkeys(codes))
 
@@ -143,7 +143,7 @@ def board_rows(data, year, month, today):
 
         rows.append({
             "nick": user["nick"], "ret": s["ret"], "pnl": s["equity"] - wallet.START + s["account"]["spent"],
-            "balance": s["equity"], "days": len(s["account"]["days"]), "stock_pnl": s["unrealized"] + s["realized"],
+            "balance": s["equity"], "days": len(s["account"]["days"]), "stock_pnl": s["unrealized"] + s["realized"] + s["lev_unrealized"] + s["lev_realized"],
         })
 
     rows.sort(key=lambda r: (-r["ret"], -r["pnl"], r["nick"]))
@@ -228,11 +228,102 @@ def render_alerts(nick, data, summary, today):
 
                 _after(problem, f"{b['name']} {label} 매도")
 
+    if check_margin(nick, data, summary, today):
+        sold = True
+
     if sold:
         cached_quote.clear()
         st.rerun()
 
     return hits
+
+
+def _margin_open(nick, code, name, qty, lev, direction, today, rule=None):
+    key = store.nick_key(nick)
+    fresh = inv.quote(code)
+
+    if not fresh:
+        return "현재가를 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요."
+
+    order = {"code": code, "name": name, "dir": direction, "lev": lev, "qty": qty, "price": fresh["price"], "rule": rule or {}}
+
+    if fresh.get("usd"):
+        order["usd"], order["fx"] = fresh["usd"], fresh.get("fx")
+
+    now_text = datetime.datetime.now(KST).isoformat(timespec="seconds")
+
+    try:
+        return store.update(lambda d: inv.apply_margin_open(d, key, today.year, today.month, order, now_text))
+    except Exception as error:
+        return f"저장 실패: {str(error)[:120]}"
+
+
+def _margin_close(nick, pid, code, pct, reason):
+    key = store.nick_key(nick)
+    fresh = inv.quote(code)
+
+    if not fresh:
+        return "현재가를 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요."
+
+    now_text = datetime.datetime.now(KST).isoformat(timespec="seconds")
+
+    try:
+        return store.update(lambda d: mg.close_position(d, key, pid, fresh["price"], reason, pct, now_text))
+    except Exception as error:
+        return f"저장 실패: {str(error)[:120]}"
+
+
+def check_margin(nick, data, summary, today):
+    """열린 롱·숏의 강제청산·손절·익절을 확인해요 (앱이 열려 있을 때). 실행하면 True."""
+
+    key = store.nick_key(nick)
+    acted = False
+
+    for b in mg.breaches([v for v in summary.get("lev", []) if v.get("live")]):
+        v = b["view"]
+        side = "롱" if v["dir"] == "long" else "숏"
+        title = f"{side} {v['lev']}배 {b['name']}"
+
+        if b["kind"] == "liq":
+            if not _margin_close(nick, b["id"], v["code"], 100, "강제청산"):
+                st.warning(f"{title}: 손실이 증거금의 {int(mg.LIQ_LOSS * 100)}%에 닿아 강제 청산됐어요.")
+                acted = True
+
+            continue
+
+        label = "손절" if b["kind"] == "stop" else "익절"
+        part = f" · {b['sell_pct']}%({b['qty']:,}주)만 청산" if b["partial"] else ""
+        text = f"{title}: 증거금 대비 {b['roe']:+.1f}% — {label} 기준에 도달했어요.{part}"
+
+        def run():
+            problem = _margin_close(nick, b["id"], v["code"], b["sell_pct"], label)
+
+            if not problem and b["partial"]:
+                store.update(lambda d: mg.mark_done(d, key, b["id"], b["kind"]))
+
+            return problem
+
+        if b["auto"]:
+            problem = run()
+
+            if problem:
+                st.error(f"{text} 자동 청산 실패: {problem}")
+            else:
+                st.toast(f"자동 {label}: {title}")
+                acted = True
+        else:
+            st.warning(text)
+
+            if st.button(f"{title} {b['sell_pct']}% 청산", key=f"iv_mclose_{b['id']}_{b['kind']}"):
+                problem = run()
+
+                if problem:
+                    st.error(problem)
+                else:
+                    cached_quote.clear()
+                    st.rerun()
+
+    return acted
 
 
 def check_pending(nick, data, today, summary=None):
@@ -250,8 +341,19 @@ def check_pending(nick, data, today, summary=None):
 
         label = inv.pending_label(row)
         held = next((h for h in (summary or {}).get("holdings", []) if h["code"] == row["code"]), None)
-        qty = inv.pending_qty(row, q["price"], (summary or {}).get("free", 0), held["qty"] if held else 0)
-        problem = _order(nick, row["side"], row["code"], row["name"], qty, today, note=label[:6]) if qty >= 1 else "수량이 0주라 체결하지 못했어요."
+        kind = row.get("kind")
+
+        if kind == "margin_close":
+            problem = _margin_close(nick, row["pid"], row["code"], int(row["qty"]), "예약")
+        elif kind == "margin_open":
+            lev = int(row.get("lev") or 1)
+            free = (summary or {}).get("free", 0)
+            qty = int(free * row["qty"] / 100 * lev // q["price"]) if row.get("mode") == "pct" else int(row["qty"])
+            problem = (_margin_open(nick, row["code"], row["name"], qty, lev, row.get("dir", "long"), today, row.get("rule"))
+                       if qty >= 1 else "수량이 0주라 진입하지 못했어요.")
+        else:
+            qty = inv.pending_qty(row, q["price"], (summary or {}).get("free", 0), held["qty"] if held else 0)
+            problem = _order(nick, row["side"], row["code"], row["name"], qty, today, note=label[:6]) if qty >= 1 else "수량이 0주라 체결하지 못했어요."
 
         try:
             store.update(lambda d, pid=row["id"]: inv.cancel_pending(d, key, pid))
@@ -271,34 +373,52 @@ def check_pending(nick, data, today, summary=None):
 
 
 def pending_form(nick, data, code, name, price):
-    """예약 주문 입력 (매수 예약 · 손절/익절 예약)."""
+    """예약 주문 입력: 매수 예약 · 손절/익절(매도) 예약 · 롱/숏 진입 예약."""
 
-    with st.expander("⏰ 예약 주문 (매수 예약 · 손절 예약)"):
-        side_text = st.radio("구분", ["매수 예약", "매도 예약(손절·익절)"], horizontal=True, key=f"iv_ps_{code}")
-        buy = side_text.startswith("매수")
+    with st.expander("⏰ 예약 주문 (매수·손절·롱·숏)"):
+        side_text = st.radio("구분", ["매수 예약", "매도 예약(손절·익절)", "📈 롱 진입 예약", "📉 숏 진입 예약"], horizontal=True, key=f"iv_ps_{code}")
+        margin = "진입" in side_text
+        direction = "long" if "롱" in side_text else "short"
+        buy = side_text.startswith("매수") or margin
         trig_text = st.radio(
-            "조건", ["이 가격 이하가 되면" if True else "", "이 가격 이상이 되면"], horizontal=True, key=f"iv_pt_{code}",
-            help="매수: 이하=눌림목 매수, 이상=돌파 매수 / 매도: 이하=손절, 이상=익절",
+            "조건", ["이 가격 이하가 되면", "이 가격 이상이 되면"], horizontal=True, key=f"iv_pt_{code}",
+            help="매수·롱·숏 진입: 이하/이상 가격에 닿으면 실행 / 매도: 이하=손절, 이상=익절",
         )
         trigger = "le" if "이하" in trig_text else "ge"
         c1, c2 = st.columns(2)
         target = c1.number_input("기준 가격(원)", min_value=1.0, value=float(price or 1), step=100.0, key=f"iv_pp_{code}")
-        mode_text = st.radio("수량 방식", ["주 수로", "비율(%)로"], horizontal=True, key=f"iv_pm_{code}",
-                             help="비율: 매수는 '투자 가능 금액'의 %, 매도는 '보유 수량'의 %를 체결 때 계산해요")
+        lev, rule = 1, None
+
+        if margin:
+            lev = st.slider("레버리지(배)", 1, mg.MAX_LEV, 2, key=f"iv_pl_{code}")
+
+        mode_text = st.radio(
+            "수량 방식", ["주 수로", "비율(%)로"], horizontal=True, key=f"iv_pm_{code}",
+            help="비율: 매수는 '투자 가능 금액', 롱·숏은 '증거금으로 쓸 투자 가능 금액', 매도는 '보유 수량'의 %를 체결 때 계산해요",
+        )
         pct_mode = mode_text.startswith("비율")
 
         if pct_mode:
             qty = st.slider("비율(%)", 1, 100, 10 if buy else 50, key=f"iv_pq_{code}")
         else:
             qty = c2.number_input("수량(주)", min_value=1, value=1, step=1, key=f"iv_pq_{code}")
-        title = {("buy", "le"): "매수 예약", ("buy", "ge"): "돌파 매수 예약", ("sell", "le"): "손절 예약", ("sell", "ge"): "익절 예약"}[("buy" if buy else "sell", trigger)]
+
+        if margin:
+            st.markdown("**진입 뒤 적용할 손절·익절 규칙 (선택)**")
+            rule = _rule_inputs(f"iv_pmr_{code}")
+            rule = rule if (rule["stop"] or rule["take"]) else None
+            title = ("롱" if direction == "long" else "숏") + f" {lev}배 진입 예약"
+        else:
+            title = {("buy", "le"): "매수 예약", ("buy", "ge"): "돌파 매수 예약", ("sell", "le"): "손절 예약", ("sell", "ge"): "익절 예약"}[("buy" if buy else "sell", trigger)]
 
         if st.button(f"{title} 걸기", key=f"iv_pgo_{code}", use_container_width=True):
             key = store.nick_key(nick)
             now_text = datetime.datetime.now(KST).isoformat(timespec="seconds")
+            extra = {"kind": "margin_open", "dir": direction, "lev": lev, "rule": rule} if margin else None
 
             try:
-                problem = store.update(lambda d: inv.add_pending(d, key, code, name, "buy" if buy else "sell", int(qty), trigger, target, now_text, "pct" if pct_mode else "qty"))
+                problem = store.update(lambda d: inv.add_pending(
+                    d, key, code, name, "buy" if buy else "sell", int(qty), trigger, target, now_text, "pct" if pct_mode else "qty", extra))
             except Exception as error:
                 problem = f"저장 실패: {str(error)[:120]}"
 
@@ -308,10 +428,18 @@ def pending_form(nick, data, code, name, price):
                 st.toast(f"{title}을 걸었어요. 저장되어 다른 화면에 다녀와도 남아 있어요.")
                 st.rerun()
 
-        st.caption("앱이 열려 있을 때(이 화면을 볼 때)만 가격을 확인해요. 체결 때 예치금 500만원 규칙은 그대로 적용돼요.")
+        st.caption("앱이 열려 있을 때(이 화면을 볼 때)만 가격을 확인해요. 체결·진입 때 예치금 500만원 규칙은 그대로 적용돼요.")
 
 
 def _size_text(r):
+    if r.get("kind") == "margin_close":
+        return f"포지션의 {r['qty']}% 청산"
+
+    if r.get("kind") == "margin_open":
+        base = f"투자 가능 금액의 {r['qty']}%를 증거금으로" if r.get("mode") == "pct" else f"{r['qty']:,}주"
+
+        return f"{base} ({r.get('lev', 1)}배)"
+
     if r.get("mode") == "pct":
         return f"{'투자 가능 금액' if r['side'] == 'buy' else '보유 수량'}의 {r['qty']}%"
 
@@ -527,6 +655,14 @@ def _detail(data, nick, today, code, name, summary):
     max_qty = int(room // price) if price else 0
 
     md(ui.frag(ui.section("주문", "🧾")))
+    mode = st.radio("거래 방식", ["현물 (사고팔기)", "롱·숏 (레버리지)"], horizontal=True, key=f"iv_mode_{code}")
+
+    if mode.startswith("롱"):
+        margin_form(nick, data, today, code, name, price, summary)
+        pending_form(nick, data, code, name, price)
+
+        return
+
     st.caption(
         f"투자 가능 금액 {wallet.won(room)} (현금 {wallet.won(summary['cash'])} − 예치금 {wallet.short_won(inv.RESERVE)}) · 최대 {max_qty:,}주"
         + (f" · 보유 {held['qty']:,}주 (평균 {_px(held['avg'])})" if held else "")
@@ -546,11 +682,149 @@ def _detail(data, nick, today, code, name, summary):
     pending_form(nick, data, code, name, price)
 
 
+def _rule_inputs(prefix, defaults=None):
+    """롱·숏 손절·익절 입력 (증거금 대비 %). 반환: dict(stop, take, auto, stop_sell, take_sell)"""
+
+    d = defaults or {}
+    c1, c2 = st.columns(2)
+    stop = c1.number_input("손절 기준(증거금 대비 %)", -95.0, 0.0, float(d.get("stop") or 0.0), 1.0, key=f"{prefix}_s", help="0이면 사용 안 함. 레버리지가 반영된 수익률이에요")
+    take = c2.number_input("익절 기준(증거금 대비 %)", 0.0, 1000.0, float(d.get("take") or 0.0), 1.0, key=f"{prefix}_t", help="0이면 사용 안 함")
+    e1, e2 = st.columns(2)
+    ss = e1.slider("손절 때 청산 비율(%)", 10, 100, int(d.get("stop_sell") or 100), 10, key=f"{prefix}_ss")
+    ts = e2.slider("익절 때 청산 비율(%)", 10, 100, int(d.get("take_sell") or 100), 10, key=f"{prefix}_ts")
+    auto = st.checkbox("기준에 닿으면 자동으로 청산", value=bool(d.get("auto")), key=f"{prefix}_a")
+
+    return {"stop": stop or None, "take": take or None, "auto": auto, "stop_sell": ss, "take_sell": ts}
+
+
+def margin_form(nick, data, today, code, name, price, summary):
+    """롱·숏 진입 입력."""
+
+    dir_text = st.radio("방향", ["📈 롱 (오르면 이익)", "📉 숏 (내리면 이익)"], horizontal=True, key=f"iv_md_{code}")
+    direction = "long" if "롱" in dir_text else "short"
+    lev = st.slider("레버리지(배)", 1, mg.MAX_LEV, 2, key=f"iv_ml_{code}", help="높을수록 이익도 손실도 커지고 청산가가 가까워져요")
+    room = summary["free"]
+    max_qty = int(room * lev // price) if price else 0
+    qty = st.number_input("수량(주)", min_value=1, max_value=10_000_000, value=1, step=1, key=f"iv_mq_{code}")
+    margin = qty * price / lev
+    liq = mg.liq_price({"entry": price, "dir": direction, "lev": lev})
+    st.caption(
+        f"포지션 금액 {wallet.won(qty * price)} · 필요 증거금 {wallet.won(margin)} · 청산가 약 {_px(liq)} "
+        f"({'−' if direction == 'long' else '+'}{mg.LIQ_LOSS / lev * 100:.1f}%) · 투자 가능 금액 {wallet.won(room)} (최대 {max_qty:,}주)"
+    )
+
+    with st.expander("🎯 손절·익절 규칙 같이 걸기 (선택)"):
+        rule = _rule_inputs(f"iv_mr_{code}")
+
+    label = ("📈 롱 " if direction == "long" else "📉 숏 ") + f"{lev}배 진입"
+
+    if st.button(label, key=f"iv_mgo_{code}", type="primary", use_container_width=True, disabled=max_qty < 1):
+        problem = _margin_open(nick, code, name, int(qty), lev, direction, today, rule if (rule["stop"] or rule["take"]) else None)
+        _after(problem, f"{name} {label} 완료")
+
+    st.caption("가상 투자예요. 진입가는 누르는 순간의 현재가이고, 손실은 증거금까지만 나요. 앱이 열려 있을 때 청산가·규칙을 확인해요.")
+
+
+def _autosave_mrule(nick, pid):
+    key = store.nick_key(nick)
+    g = st.session_state.get
+    stop, take = float(g(f"iv_pr_{pid}_s") or 0.0), float(g(f"iv_pr_{pid}_t") or 0.0)
+    problem = store.update(lambda d: mg.set_rule(d, key, pid, stop, take, bool(g(f"iv_pr_{pid}_a")), g(f"iv_pr_{pid}_ss") or 100, g(f"iv_pr_{pid}_ts") or 100))
+    st.toast(problem or "규칙을 저장했어요.")
+
+
+def margin_panel(nick, data, summary, today):
+    """열린 롱·숏 목록 + 규칙 · 청산 · 청산 예약, 닫힌 기록."""
+
+    md(ui.frag(ui.section("롱·숏 포지션", "📊")))
+    key = store.nick_key(nick)
+    views = summary.get("lev") or []
+
+    if not views:
+        st.caption("열린 롱·숏이 없어요. 종목 화면에서 '롱·숏 (레버리지)'를 골라 진입할 수 있어요.")
+
+    for v in views:
+        long_ = v["dir"] == "long"
+        tone = _tone(v["pnl"])
+        md(
+            f'<div class="ar-iv"><div class="nm">{"📈 롱" if long_ else "📉 숏"} {v["lev"]}배 · {ui.esc(v["name"])} <span class="cd">{v["code"]} · {v["qty"]:,}주</span></div>'
+            f'<div class="px {tone}">{wallet.short_won(v["pnl"], sign=True)}<span class="chg">증거금 대비 {v["roe"]:+.1f}%</span></div>'
+            f'<div class="cd">진입 {_px(v["entry"])} → 현재 {_px(v["price"])} ({v["move"]:+.2f}%) · 증거금 {wallet.short_won(v["margin"])} · '
+            f'청산가 {_px(v["liq"])}</div>'
+            + (f'<div class="cd">규칙: {_mrule_text(v)}</div>' if (v.get("stop") or v.get("take")) else "")
+            + "</div>"
+        )
+        c1, c2, c3 = st.columns(3)
+        pid = v["id"]
+
+        if c1.button("전량 청산", key=f"iv_mcl_{pid}", use_container_width=True):
+            _after(_margin_close(nick, pid, v["code"], 100, "수동"), f"{v['name']} 청산")
+
+        if c2.button("50% 청산", key=f"iv_mcl5_{pid}", use_container_width=True, disabled=v["qty"] < 2):
+            _after(_margin_close(nick, pid, v["code"], 50, "수동"), f"{v['name']} 50% 청산")
+
+        if c3.button("25% 청산", key=f"iv_mcl2_{pid}", use_container_width=True, disabled=v["qty"] < 4):
+            _after(_margin_close(nick, pid, v["code"], 25, "수동"), f"{v['name']} 25% 청산")
+
+        with st.expander(f"규칙 · 청산 예약 — {v['name']}"):
+            p = f"iv_pr_{pid}"
+            c1, c2 = st.columns(2)
+            c1.number_input("손절 기준(증거금 대비 %)", -95.0, 0.0, float(v.get("stop") or 0.0), 1.0, key=f"{p}_s", on_change=_autosave_mrule, args=(nick, pid))
+            c2.number_input("익절 기준(증거금 대비 %)", 0.0, 1000.0, float(v.get("take") or 0.0), 1.0, key=f"{p}_t", on_change=_autosave_mrule, args=(nick, pid))
+            e1, e2 = st.columns(2)
+            e1.slider("손절 때 청산 비율(%)", 10, 100, int(v.get("stop_sell") or 100), 10, key=f"{p}_ss", on_change=_autosave_mrule, args=(nick, pid))
+            e2.slider("익절 때 청산 비율(%)", 10, 100, int(v.get("take_sell") or 100), 10, key=f"{p}_ts", on_change=_autosave_mrule, args=(nick, pid))
+            st.checkbox("기준에 닿으면 자동으로 청산", value=bool(v.get("auto")), key=f"{p}_a", on_change=_autosave_mrule, args=(nick, pid))
+            st.caption("값을 바꾸면 바로 저장돼요. 한 번 일부만 청산한 규칙은 다시 걸어야 또 실행돼요.")
+            st.markdown("**가격으로 청산 예약**")
+            r1, r2, r3 = st.columns(3)
+            trig = r1.selectbox("조건", ["이 가격 이하", "이 가격 이상"], key=f"iv_mcrt_{pid}")
+            target = r2.number_input("가격(원)", min_value=1.0, value=float(v["price"]), step=100.0, key=f"iv_mcrp_{pid}")
+            share = r3.slider("청산 비율(%)", 10, 100, 100, 10, key=f"iv_mcrs_{pid}")
+
+            if st.button("청산 예약 걸기", key=f"iv_mcrg_{pid}", use_container_width=True):
+                now_text = datetime.datetime.now(KST).isoformat(timespec="seconds")
+                problem = store.update(lambda d: inv.add_pending(
+                    d, key, v["code"], v["name"], "sell", int(share), "le" if "이하" in trig else "ge", target, now_text, "pct", {"kind": "margin_close", "pid": pid}))
+
+                if problem:
+                    st.error(problem)
+                else:
+                    st.toast("청산 예약을 걸었어요.")
+                    st.rerun()
+
+    closed = sorted(summary.get("lev_closed") or [], key=lambda r: str(r.get("closed_at", "")), reverse=True)[:15]
+
+    if closed:
+        table = [
+            [str(r.get("closed_at", ""))[5:16].replace("T", " "), r["name"], ("롱 " if r["dir"] == "long" else "숏 ") + f"{r['lev']}배", f"{r['qty']:,}주",
+             f"{_px(r['entry'])} → {_px(r['exit'])}", f"{wallet.short_won(r['pnl'], sign=True)} ({r['reason']})"]
+            for r in closed
+        ]
+        md(ui.frag(ui.data_table(
+            ["시각", "종목", "방향", "수량", "진입 → 청산", "손익"], table,
+            "minmax(0,1fr) minmax(0,1.2fr) minmax(0,.7fr) minmax(0,.7fr) minmax(0,1.5fr) minmax(0,1.2fr)",
+        )))
+
+
+def _mrule_text(v):
+    bits = []
+
+    if v.get("stop"):
+        bits.append(f"손절 {v['stop']:+.0f}% → {int(v.get('stop_sell') or 100)}% 청산")
+
+    if v.get("take"):
+        bits.append(f"익절 {v['take']:+.0f}% → {int(v.get('take_sell') or 100)}% 청산")
+
+    return " · ".join(bits) + (" · 자동" if v.get("auto") else " · 알림만")
+
+
 def _holdings(data, nick, today, summary):
     holdings = summary["holdings"]
 
     if not holdings:
         md(ui.frag('<div class="ar-empty">아직 보유한 종목이 없어요. 왼쪽 탭에서 종목을 찾아 사 보세요.</div>'))
+        margin_panel(nick, data, summary, today)
         saved_panel(nick, data)
 
         return
@@ -595,6 +869,7 @@ def _holdings(data, nick, today, summary):
     rule_item = next(h for h in holdings if h["code"] == rule_pick)
     rule_editor(nick, data, rule_pick, rule_item["name"], rule_item)
 
+    margin_panel(nick, data, summary, today)
     saved_panel(nick, data)
 
     md(ui.frag(ui.section("매도", "💸")))
@@ -633,7 +908,7 @@ def render_invest(data, nick, today):
     key = store.nick_key(nick)
     md(f"<style>{CSS}</style>")
 
-    held_codes = [c for c in inv.replay(inv.trades_of(data, key, inv.month_text(today.year, today.month)))[0]]
+    held_codes = inv.codes_of(data, key, inv.month_text(today.year, today.month))
     prices = live_prices(held_codes)
     summary = inv.summary(data, key, today.year, today.month, prices.get)
 
@@ -651,6 +926,12 @@ def render_invest(data, nick, today):
         {"k": "주식 평가", "v": wallet.short_won(summary["value"]), "s": f"평가손익 {wallet.short_won(summary['unrealized'], sign=True)}"},
         {"k": "실현손익", "v": wallet.short_won(summary["realized"], sign=True), "s": "판 종목에서 확정된 손익"},
     ])))
+
+    if summary["lev"] or summary["lev_realized"]:
+        st.caption(
+            f"📊 롱·숏: 증거금 {wallet.short_won(summary['lev_locked'])} 사용 중 · 평가손익 {wallet.short_won(summary['lev_unrealized'], sign=True)}"
+            f" · 청산 손익 {wallet.short_won(summary['lev_realized'], sign=True)} (총 자산에 포함돼 있어요)"
+        )
 
     tab_find, tab_have, tab_log = st.tabs(["🔎 종목 찾기", "📦 내 보유", "🧾 주문 내역"])
 
