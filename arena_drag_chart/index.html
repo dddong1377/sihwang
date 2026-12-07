@@ -35,7 +35,7 @@ function fit(){const r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=
 function fmt(p){const a=Math.abs(p);return a>=1000?p.toLocaleString("en-US",{maximumFractionDigits:a>=100000?0:2}):a>=10?p.toFixed(2):p.toFixed(4)}
 function money(v){const s=v<0?"-":"+",a=Math.abs(v);return s+(a>=10000?(a/10000).toFixed(a>=1e6?0:1)+"만":Math.round(a).toLocaleString("ko-KR"))+"원"}
 function lastPrice(){return A.last?A.last[1]:(A.candles.length?A.candles[A.candles.length-1][4]:null)}
-function curPnl(){if(!hold||!hold.dir)return 0;const l=lastPrice();if(!l)return 0;const m=(l/hold.p0-1)*(hold.dir==="long"?1:-1)*A.lev;return Math.max(m*A.margin,-A.margin)}
+function curPnl(){return hold?(hold.real||0)+legPnl():0}
 function ema(arr,n){const k=2/(n+1);let e=null;return arr.map(c=>e=(e===null?c:c*k+e*(1-k)))}
 function draw(){
   cx.clearRect(0,0,W,H);const all=A.candles;
@@ -92,10 +92,19 @@ function draw(){
   $("pm").textContent=(A.sub||"")+((A.stats||{}).src?" · "+A.stats.src:"");
   requestAnimationFrame(draw);
 }
-function down(e){if(!A.enabled||!A.last||hold)return;const r=cv.getBoundingClientRect();hold={id:e.pointerId,x:e.clientX-r.left,y:e.clientY-r.top,y0:e.clientY,t0:A.last[0],p0:A.last[1],dir:null};try{cv.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()}
-function move(e){const r=cv.getBoundingClientRect();mouse={x:e.clientX-r.left,y:e.clientY-r.top};if(!hold||e.pointerId!==hold.id)return;hold.x=mouse.x;hold.y=mouse.y;const dy=hold.y0-e.clientY;hold.dir=dy>16?"long":dy<-16?"short":null;e.preventDefault()}
-function up(e){if(!hold||e.pointerId!==hold.id)return;const h=hold;hold=null;if(!h.dir)return;
-  SEND("streamlit:setComponentValue",{value:{id:Math.random().toString(36).slice(2,10),dir:h.dir,t0:h.t0,sent:Date.now()},dataType:"json"});show("CLOSING…","")}
+function down(e){if(!A.enabled||!A.last||hold)return;const r=cv.getBoundingClientRect();hold={id:e.pointerId,x:e.clientX-r.left,y:e.clientY-r.top,y0:e.clientY,ext:e.clientY,t0:A.last[0],p0:A.last[1],dir:null,legs:[],real:0};try{cv.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()}
+function legPnl(){const l=lastPrice();if(!hold||!hold.dir||!l)return 0;return Math.max((l/hold.p0-1)*(hold.dir==="long"?1:-1)*A.lev*A.margin,-A.margin)}
+function flip(nd){/* 방향이 바뀌면 지금 포지션을 정리하고 새 방향으로 바로 진입 */
+  if(hold.dir){hold.real+=legPnl();hold.legs.push({dir:hold.dir,t0:hold.t0})}
+  hold.dir=nd;hold.t0=A.last[0];hold.p0=A.last[1];
+  if(hold.legs.length)show((nd==="long"?"LONG ▲":"SHORT ▼")+" 전환 · 누적 "+money(hold.real),hold.real>=0?"win":"lose")}
+function move(e){const r=cv.getBoundingClientRect();mouse={x:e.clientX-r.left,y:e.clientY-r.top};if(!hold||e.pointerId!==hold.id)return;hold.x=mouse.x;hold.y=mouse.y;const y=e.clientY;
+  if(!hold.dir){const dy=hold.y0-y;if(dy>16){hold.dir="long";hold.ext=y}else if(dy<-16){hold.dir="short";hold.ext=y}}
+  else if(hold.dir==="long"){if(y<hold.ext)hold.ext=y;else if(y-hold.ext>26&&hold.legs.length<7){flip("short");hold.ext=y}}
+  else{if(y>hold.ext)hold.ext=y;else if(hold.ext-y>26&&hold.legs.length<7){flip("long");hold.ext=y}}
+  e.preventDefault()}
+function up(e){if(!hold||e.pointerId!==hold.id)return;const h=hold;hold=null;if(!h.dir)return;const legs=h.legs.concat([{dir:h.dir,t0:h.t0}]);
+  SEND("streamlit:setComponentValue",{value:{id:Math.random().toString(36).slice(2,10),dir:h.dir,t0:legs[0].t0,legs:legs,sent:Date.now()},dataType:"json"});show("CLOSING…","")}
 function show(txt,cls){toast.textContent=txt;toast.className="on "+cls;clearTimeout(tTimer);tTimer=setTimeout(()=>toast.className="",3400)}
 cv.addEventListener("pointerdown",down);cv.addEventListener("pointermove",move);cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);cv.addEventListener("pointerleave",()=>{mouse=null});
 function setH(h){SEND("streamlit:setFrameHeight",{height:h})}
