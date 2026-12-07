@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 
 import arena_global as glb
+import arena_margin as mg
 import arena_wallet as wallet
 
 RESERVE = 5 * wallet.STAKE
@@ -72,9 +73,16 @@ def cash_of(data, key, year, month):
     """지금 쓸 수 있는 현금 = 계좌 잔고 + 실현손익 - 보유 종목에 묶인 원가."""
 
     balance = wallet.season_account(data, key, year, month)["balance"]
-    positions, realized = replay(trades_of(data, key, month_text(year, month)))
+    month_key = month_text(year, month)
+    positions, realized = replay(trades_of(data, key, month_key))
 
-    return int(round(balance + realized - sum(p["cost"] for p in positions.values())))
+    return int(round(balance + realized - sum(p["cost"] for p in positions.values()) + mg.realized(data, key, month_key) - mg.locked(data, key, month_key)))
+
+
+def codes_of(data, key, month_key):
+    """이 시즌에 가격이 필요한 종목 코드: 보유 현물 + 열린 롱·숏."""
+
+    return list(dict.fromkeys(list(replay(trades_of(data, key, month_key))[0]) + mg.codes_open(data, key, month_key)))
 
 
 def free_cash(data, key, year, month):
@@ -105,20 +113,51 @@ def summary(data, key, year, month, price_of):
         cost += pos["cost"]
 
     holdings.sort(key=lambda h: -h["value"])
-    cash = account["balance"] + realized - cost
-    equity = cash + value
+    month_key = month_text(year, month)
+    lev_views = [mg.view(p, price_of(p["code"])) for p in mg.open_of(data, key, month_key)]
+    lev_views = [{**v, "live": bool(price_of(v["code"]))} for v in lev_views]
+    lev_locked = sum(v["margin"] for v in lev_views)
+    lev_unreal = sum(v["pnl"] for v in lev_views)
+    lev_real = mg.realized(data, key, month_key)
+    cash = account["balance"] + realized - cost + lev_real - lev_locked
+    equity = cash + value + lev_locked + lev_unreal
 
     return {
         "cash": int(round(cash)), "free": max(0, int(round(cash - RESERVE))), "holdings": holdings,
         "value": value, "cost": cost, "unrealized": value - cost, "realized": realized, "equity": equity,
         "ret": (equity - wallet.START) / wallet.START * 100, "balance": account["balance"], "trades": trades,
-        "account": account,
+        "account": account, "lev": lev_views, "lev_locked": lev_locked, "lev_unrealized": lev_unreal, "lev_realized": lev_real,
+        "lev_closed": [r for r in mg.rows_of(data, key, month_key) if r.get("state") == "closed"],
     }
 
 
 # ---------------------------------------------------------------
 # 주문 (store.update 안에서 부르세요)
 # ---------------------------------------------------------------
+
+def apply_margin_open(data, key, year, month, order, now_text):
+    """롱·숏 진입. 증거금을 내고도 예치금 500만원이 남아야 해요. 문제가 있으면 안내 문구, 없으면 ''."""
+
+    if not (re.fullmatch(r"\d{6}", str(order.get("code") or "")) or glb.is_symbol(str(order.get("code") or ""))):
+        return "종목 코드가 올바르지 않아요."
+
+    if not data["users"].get(key):
+        return "회원 정보를 찾지 못했습니다."
+
+    price, qty, lev = float(order.get("price") or 0), int(order.get("qty") or 0), int(order.get("lev") or 0)
+
+    if price > 0 and qty >= 1 and lev >= 1:
+        margin = qty * price / lev
+        cash = cash_of(data, key, year, month)
+
+        if cash - margin < RESERVE:
+            room = max(0, cash - RESERVE)
+
+            return (f"예치금 {wallet.short_won(RESERVE)}은 남겨야 해요. 증거금 {wallet.won(margin)}이 필요한데 낼 수 있는 돈은 {wallet.won(room)}이에요. "
+                    f"(레버리지를 높이거나 수량을 줄여 보세요)")
+
+    return mg.open_position(data, key, month_text(year, month), order, now_text)
+
 
 def apply_order(data, key, year, month, order, now_text):
     """order: {code, name, side, qty, price}. 문제가 있으면 안내 문구를, 괜찮으면 ''를 돌려주고 기록을 추가합니다."""
@@ -188,7 +227,7 @@ def pending_of(data, key):
     return list((((data.get("invest") or {}).get(key) or {}).get("pending")) or [])
 
 
-def add_pending(data, key, code, name, side, qty, trigger, price, now_text, mode="qty"):
+def add_pending(data, key, code, name, side, qty, trigger, price, now_text, mode="qty", extra=None):
     """예약 주문: trigger 'le'(이 가격 이하가 되면) / 'ge'(이 가격 이상이 되면). 문제가 있으면 안내 문구, 없으면 ''."""
 
     code = str(code or "")
@@ -210,7 +249,7 @@ def add_pending(data, key, code, name, side, qty, trigger, price, now_text, mode
         return f"예약은 최대 {MAX_PENDING}건까지 걸 수 있어요."
 
     rows.append({"id": uuid.uuid4().hex[:8], "code": code, "name": str(name or code)[:30], "side": side, "qty": qty,
-                 "trigger": trigger, "price": price, "at": now_text, "mode": "pct" if mode == "pct" else "qty"})
+                 "trigger": trigger, "price": price, "at": now_text, "mode": "pct" if mode == "pct" else "qty", **(extra or {})})
 
     return ""
 
@@ -244,6 +283,12 @@ def pending_hit(row, price):
 
 
 def pending_label(row):
+    if row.get("kind") == "margin_open":
+        return ("롱" if row.get("dir") == "long" else "숏") + f" {row.get('lev', 1)}배 진입 예약"
+
+    if row.get("kind") == "margin_close":
+        return "롱·숏 청산 예약"
+
     if row["side"] == "buy":
         return "매수 예약" if row["trigger"] == "le" else "돌파 매수 예약"
 
