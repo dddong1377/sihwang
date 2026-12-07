@@ -25,8 +25,8 @@ CSS = """
 .ar-nw{padding:8px 2px;border-bottom:1px solid rgba(255,255,255,.08);font-size:13.5px;line-height:1.4}
 .ar-nw a{color:inherit;text-decoration:none}.ar-nw a:hover{text-decoration:underline}
 .ar-nw small{display:block;opacity:.55;font-size:11.5px;margin-top:1px}
-.ar-bar{height:7px;border-radius:5px;background:rgba(255,255,255,.10);overflow:hidden;margin-top:4px}
-.ar-bar i{display:block;height:100%;background:#ffb454}
+.iv-wbar{height:7px;border-radius:5px;background:rgba(255,255,255,.10);overflow:hidden;margin-top:4px}
+.iv-wbar i{display:block;height:100%;background:#ffb454}
 @media (max-width:560px){.ar-rt{grid-template-columns:repeat(2,minmax(0,1fr))}}
 """
 
@@ -398,7 +398,7 @@ def _holdings(data, nick, today, summary):
     )))
     md("".join(
         f'<div style="font-size:12px;margin-top:6px">{ui.esc(h["name"])} <b>{h["value"] / total * 100:.0f}%</b>'
-        f'<div class="ar-bar"><i style="width:{h["value"] / total * 100:.0f}%"></i></div></div>' for h in holdings
+        f'<div class="iv-wbar"><i style="width:{h["value"] / total * 100:.0f}%"></i></div></div>' for h in holdings
     ))
 
     if not all(h["live"] for h in holdings):
