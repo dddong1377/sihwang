@@ -1033,23 +1033,25 @@ def drag_live(nick, code, name, today):
     tick_key, can_key, mark_key = f"iv_tk_{code}", f"iv_cd_{code}", f"iv_mk_{code}"
     on = bool(state.get("iv_dr_on"))
 
-    if can_key not in state:
+    if can_key not in state or not state[can_key]:
         state[can_key] = [list(c) for c in cached_candles(code)]
-        state[tick_key] = []
+        state.setdefault(tick_key, [])
 
     candles, ticks = state[can_key], state[tick_key]
     book, chg, src = None, None, ""
+    fresh = inv.quote(code) if (on or not candles) else None
 
-    if on:
-        fresh = inv.quote(code)
+    if fresh:
+        now_ms = int(time.time() * 1000)
+        chg, src = fresh.get("pct"), fresh.get("source", "")
 
-        if fresh:
-            now_ms = int(time.time() * 1000)
+        if on:
             ticks.append([now_ms, fresh["price"]])
             del ticks[:-300]
-            _roll_candles(candles, fresh["price"], now_ms)
-            chg, src = fresh.get("pct"), fresh.get("source", "")
 
+        _roll_candles(candles, fresh["price"], now_ms)
+
+    if on:
         book = glb.coin_orderbook(code)
 
     last = ticks[-1] if ticks else ([candles[-1][0], candles[-1][4]] if candles else None)
@@ -1178,6 +1180,13 @@ def render_index(data, nick, today, summary):
     )
 
 
+def _refresh_prices():
+    """보유 종목 시세 캐시만 비워서 평가손익을 최신으로 다시 불러와요 (화면 전체 새로고침 아님)."""
+
+    cached_quote.clear()
+    st.session_state["iv_refresh_at"] = datetime.datetime.now(KST).strftime("%H:%M:%S")
+
+
 def _holdings(data, nick, today, summary):
     holdings = summary["holdings"]
 
@@ -1188,6 +1197,9 @@ def _holdings(data, nick, today, summary):
 
         return
 
+    c1, c2 = st.columns([1, 3])
+    c1.button("🔄 평가손익 새로고침", key="iv_refresh_pnl", use_container_width=True, on_click=_refresh_prices)
+    c2.caption(f"최신 시세로 평가손익을 다시 계산해요 · 마지막 갱신 {st.session_state.get('iv_refresh_at') or '자동(30초 캐시)'}")
     total = sum(h["value"] for h in holdings) or 1
     my_rules = inv.rules_of(data, store.nick_key(nick))
 
