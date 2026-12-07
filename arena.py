@@ -5,6 +5,7 @@ import random
 import sys
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -34,6 +35,7 @@ try:
     import arena_skins as skins
     import arena_shop_ui as shop
     import arena_prices
+    import arena_official
     from weekly_market import fetch_cap_top
 except Exception as exc:
     st.error(f"주식 대결 파일을 불러오지 못했습니다: {type(exc).__name__}: {exc}")
@@ -439,6 +441,49 @@ def md(html_text):
 _fragment = getattr(st, "fragment", None) or getattr(st, "experimental_fragment", None) or (lambda func: func)
 
 
+def _live_fragment(func):
+    """실시간 순위 표시를 위해 대진판을 30초마다 스스로 다시 그리는 조각 (지원하지 않는 버전이면 일반 조각)."""
+
+    maker = getattr(st, "fragment", None)
+
+    if maker:
+        try:
+            return maker(run_every=30)(func)
+        except TypeError:
+            pass
+
+    return _fragment(func)
+
+
+@st.cache_data(ttl=20, show_spinner=False)
+def live_day_pcts(symbols, day_text):
+    """대결 종목들의 오늘 실시간 등락률(전일 종가 대비 %): {종목코드: % 또는 None}. 20초 캐시."""
+
+    day = datetime.date.fromisoformat(day_text)
+
+    def one(symbol):
+        try:
+            got = arena_official.naver_official(symbol, day)
+
+            return got["pct"] if got else None
+        except Exception:
+            return None
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return dict(zip(symbols, pool.map(one, symbols)))
+
+
+def lead_of(pa, pb):
+    """두 종목 등락률 → (앞선 쪽 'a'|'b'|None, 'strong'|'edge'|'', 라벨). 3%p 이상 차이면 승리 유력, 그 미만이면 우위."""
+
+    if pa is None or pb is None or abs(pa - pb) < 0.005:
+        return None, "", ""
+
+    side = "a" if pa > pb else "b"
+
+    return (side, "strong", "승리 유력!") if abs(pa - pb) >= 3 else (side, "edge", "우위!")
+
+
 def rerun_board():
     """카드를 눌렀을 때 대진판만 다시 그립니다. (옛 Streamlit이면 전체를 다시 실행)"""
 
@@ -604,7 +649,7 @@ def render_round_strip(data, now, active_day):
 # 탭 1: 오늘의 대결
 # ===============================================================
 
-@_fragment
+@_live_fragment
 def render_play(data, nick, day, error):
     state = st.session_state
     now = now_kst()
@@ -658,6 +703,12 @@ def render_play(data, nick, day, error):
     show_share = has_pick or closed
     results = list(rec.get("results") or []) if judged else []
 
+    live = {}
+
+    if day == now.date() and phase == "closed" and not judged and not can_vote:
+        syms = tuple(dict.fromkeys(m[s_]["symbol"] for m in matches for s_ in ("a", "b")))
+        live = live_day_pcts(syms, key)
+
     draft_key = f"arena_draft_{nkey or 'guest'}_{key}"
 
     if draft_key not in state:
@@ -698,7 +749,9 @@ def render_play(data, nick, day, error):
         winner = result["winner"] if result else None
 
         with st.container(key=f"arena_card_{index}"):
-            md(ui.frag(ui.tag(f"대결 {index + 1}")))
+            pa, pb = live.get(match["a"]["symbol"]), live.get(match["b"]["symbol"])
+            lead_side, lead_kind, lead_label = lead_of(pa, pb)
+            md(ui.frag(ui.tag(f"대결 {index + 1}") if pa is None or pb is None else ui.tag(f"대결 {index + 1}  ·  ● 실시간")))
 
             for side in ("a", "b"):
                 name = match[side]["name"]
@@ -708,12 +761,12 @@ def render_play(data, nick, day, error):
                     if not on_phone:
                         md(hover(match[side]["symbol"], name, index))
 
-                    draw_side(index, side, match, name, pct, result, winner)
+                    draw_side(index, side, match, name, pct, result, winner, (lead_kind if side == lead_side else ""), lead_label, live.get(match[side]["symbol"]))
 
                 if side == "a":
                     md(ui.frag(ui.vs_chip()))
 
-    def draw_side(index, side, match, name, pct, result, winner):
+    def draw_side(index, side, match, name, pct, result, winner, lead_kind="", lead_label="", live_pct=None):
         if can_vote:
             chosen = draft[index] == side
             label = ("✓ " if chosen else "") + name + (f"   ·   {pct}" if pct else "")
@@ -742,7 +795,10 @@ def render_play(data, nick, day, error):
                 row_state = "pick"
                 mark = "👈"
 
-            md(ui.frag(ui.team_row(name, row_state, pct, mark, extra)))
+            if winner not in ("a", "b") and live_pct is not None:
+                extra = f"{live_pct:+.2f}%"
+
+            md(ui.frag(ui.team_row(name, row_state, pct, mark, extra, lead_kind, lead_label)))
 
     # 가운데 안내 패널
     picked = sum(1 for c in draft if c)
