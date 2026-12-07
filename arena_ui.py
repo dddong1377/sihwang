@@ -195,6 +195,13 @@ html body [data-baseweb="popover"] li:hover,html body [data-baseweb="popover"] l
 .ar-team .pc{font-size:13px;font-weight:800;color:#c8c8ce;background:#26262c;border:1px solid #3a3a42;border-radius:8px;padding:2px 8px;min-width:46px;text-align:center}
 .ar-team.pick{border-color:var(--green);background:#0f2218}.ar-team.pick .pc{color:#05200f;background:var(--green);border-color:var(--green)}
 .ar-team.win{border-color:var(--yellow);background:#241d08}.ar-team.win .pc{color:#201700;background:var(--yellow);border-color:var(--yellow)}
+.ar-ld{display:inline-block;font-size:12px;font-weight:900;letter-spacing:.04em;border-radius:999px;padding:2px 10px;margin:0 0 4px 4px}
+.ar-ld.strong{color:#2a0b00;background:linear-gradient(90deg,#ffb347,#ff5d3a);box-shadow:0 0 14px rgba(255,93,58,.55);animation:arld 1.4s ease-in-out infinite}
+.ar-ld.edge{color:#04210f;background:#4ade80}
+@keyframes arld{50%{filter:brightness(1.25)}}
+.ar-team.ld-strong{border-color:#ff7a45;background:linear-gradient(90deg,#3a1608,#24120a);box-shadow:0 0 18px -4px rgba(255,93,58,.6)}
+.ar-team.ld-edge{border-color:#4ade80;background:#0f2218}
+.ar-team.ld-strong .nm{color:#ffd9c4}.ar-team.ld-edge .nm{color:#d7ffe6}
 .ar-team.lose{opacity:.55}
 .ar-team .mk{font-size:15px}
 .ar-team .ex{font-size:12.5px;font-weight:800;color:#c8c8ce}.ar-team .ex.up{color:#ff6b6b}.ar-team .ex.dn{color:#6ea8ff}
@@ -537,8 +544,8 @@ def vs_chip():
     return '<div class="ar-vs">VS</div>'
 
 
-def team_row(name, state="", pct=None, mark="", extra=""):
-    """state: '' | pick | win | lose"""
+def team_row(name, state="", pct=None, mark="", extra="", lead="", lead_label=""):
+    """state: '' | pick | win | lose.  lead: '' | 'edge'(우위) | 'strong'(승리 유력) — 실시간 시세 기준, 종목 색이 바뀌고 위에 라벨이 떠요."""
 
     initial = esc((str(name).strip() or "?")[0])
     badge = f'<span class="pc">{esc(pct)}</span>' if pct not in (None, "") else ""
@@ -549,7 +556,10 @@ def team_row(name, state="", pct=None, mark="", extra=""):
         tone = "up" if str(extra).startswith("+") else "dn" if str(extra).startswith("-") else ""
         ex = f'<span class="ex {tone}">{esc(extra)}</span>'
 
-    return f'<div class="ar-team {state}"><span class="ar-tk">{initial}</span><span class="nm">{esc(name)}</span>{ex}{mk}{badge}</div>'
+    top = f'<div class="ar-ld {lead}">{esc(lead_label)}</div>' if lead and lead_label else ""
+    cls = f"{state} ld-{lead}" if lead else state
+
+    return f'{top}<div class="ar-team {cls}"><span class="ar-tk">{initial}</span><span class="nm">{esc(name)}</span>{ex}{mk}{badge}</div>'
 
 
 # ---------------------------------------------------------------
