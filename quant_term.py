@@ -16,6 +16,7 @@ import quant_calc as qc
 import quant_data as qd
 import quant_ext as qx
 import quant_pairs as qp
+import quant_viz as qv
 
 KST = ZoneInfo("Asia/Seoul")
 
@@ -174,7 +175,7 @@ def grid_html(rows):
 # 국면 지도 (모멘텀 · 변동성 · 낙폭 3축 궤적)
 # ---------------------------------------------------------------
 
-def attractor_svg(series, window=150):
+def attractor_svg(series, window=150, w=360, h=280, framed=True):
     prices = series.iloc[-(window + 40):]
 
     if len(prices) < 80:
@@ -190,13 +191,12 @@ def attractor_svg(series, window=150):
 
     norm = frame.apply(lambda c: (c - c.min()) / ((c.max() - c.min()) or 1) * 2 - 1)
     az, el = math.radians(38), math.radians(24)
-    w, h = 360, 280
 
     def project(x, y, z):
         px = x * math.cos(az) - y * math.sin(az)
         py = (x * math.sin(az) + y * math.cos(az)) * math.sin(el) + z * math.cos(el)
 
-        return w / 2 + px * 105, h / 2 - py * 95
+        return w / 2 + px * (w * 0.29), h / 2 - py * (h * 0.34)
 
     corners = [(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
     edges = [(a, b) for i, a in enumerate(corners) for b in corners[i + 1:] if sum(p != q for p, q in zip(a, b)) == 1]
@@ -214,19 +214,20 @@ def attractor_svg(series, window=150):
             % (*pts[i - 1], *pts[i], hue, 45 + 15 * t, 1.1 + 1.6 * t)
         )
 
+    fs = 10 if w < 500 else 6.5
     lx, ly = pts[-1]
     now = frame.iloc[-1]
     label = f"NOW 모멘텀 {now.iloc[0]:+.1f}% · 변동성 {now.iloc[1]:.0f}% · 낙폭 {now.iloc[2]:.1f}%"
     axes = (
-        f'<text x="8" y="14" font-size="10" fill="#58748f">PHASE-SPACE · 모멘텀(20일)×변동성×낙폭</text>'
-        f'<text x="8" y="{h - 8}" font-size="10" fill="#58748f">파랑=과거 → 주황=최근</text>'
+        f'<text x="8" y="14" font-size="{fs}" fill="#58748f">PHASE-SPACE · 모멘텀(20일)×변동성×낙폭</text>'
+        f'<text x="8" y="{h - 8}" font-size="{fs}" fill="#58748f">파랑=과거 → 주황=최근</text>'
     )
 
     return (
-        f'<svg viewBox="0 0 {w} {h}" width="100%" style="background:#0a0e13;border:1px solid #1c2733;border-radius:10px;display:block">'
+        f'<svg viewBox="0 0 {w} {h}" width="100%" style="{'background:#0a0e13;border:1px solid #1c2733;border-radius:10px;' if framed else ''}display:block">'
         f'{box}{"".join(segs)}<circle cx="{lx:.1f}" cy="{ly:.1f}" r="5" fill="none" stroke="#fff" stroke-width="1.4"/>'
         f'<circle cx="{lx:.1f}" cy="{ly:.1f}" r="1.8" fill="#fff"/>{axes}'
-        f'<text x="{w - 8}" y="{h - 8}" text-anchor="end" font-size="10" fill="#cfe3ff">{label}</text></svg>'
+        f'<text x="{w - 8}" y="{h - 8}" text-anchor="end" font-size="{fs}" fill="#cfe3ff">{label}</text></svg>'
     )
 
 
@@ -367,10 +368,188 @@ def _sizing_and_order(nick, summary, m, today, inv, iv, data):
     iv.rule_editor(nick, data, m["code"], m["name"], held)
 
 
+def _daily(series):
+    return series.pct_change().dropna() * 100
+
+
+def _chip(text, tone=""):
+    return f'<span class="qv-chip {tone}">{text}</span>'
+
+
+def _ticker(events):
+    body = "".join(f"<b>{e}</b>" for e in events) or "<b>감시할 종목을 입력하면 이 줄에 신호가 흘러가요</b>"
+
+    return f'<div class="qv-ticker"><span>{body}{body}</span></div>'
+
+
+def _status_panel(summary, mets, index_series):
+    if summary:
+        acct = summary["account"]
+        curve = [v for _, v in acct["curve"]]
+        peak, worst = wallet_start(), 0.0
+
+        for row in acct["days"]:
+            peak = max(peak, row["equity"])
+            worst = min(worst, (row["equity"] / peak - 1) * 100)
+
+        arrow = "▲" if summary["ret"] >= 0 else "▼"
+        badge = '<span class="qv-badge">SAFE</span>' if summary["free"] > 0 else '<span class="qv-badge a">LOCKED</span>'
+        body = (
+            f'<div class="qv-big">{summary["equity"] / 10000:,.0f}<small>만</small></div>'
+            f'<div class="{_tone_cls(summary["ret"])}" style="font-size:12px;margin-top:6px">{arrow} {summary["ret"]:+.2f}% · SEASON</div>'
+            f'<div class="qv-kv"><div>투자 가능<b class="ok">{summary["free"] / 10000:,.0f}만</b></div><div>주식 평가<b>{summary["value"] / 10000:,.0f}만</b></div>'
+            f'<div>현금<b>{summary["cash"] / 10000:,.0f}만</b></div><div>시즌 거래<b>{len(summary["trades"])}건</b></div></div>'
+            f'<div class="qv-h" style="margin:12px 0 4px"><b>MODEL EDGE</b></div><div class="{_tone_cls(summary["ret"])}" style="font-size:19px;font-weight:800">{summary["ret"]:+.2f}pp{badge}</div>'
+            f'<div class="qv-kv"><div>계좌 최대낙폭<b class="dn">{worst:.1f}%</b></div><div>실현손익<b class="{_tone_cls(summary["realized"])}">{summary["realized"] / 10000:+,.1f}만</b></div></div>'
+            f'<div style="margin-top:8px">{qv.svg_spark(curve, height=48, color=qv.GREEN, base=wallet_start())}</div>'
+        )
+
+        return qv.panel("ACCOUNT STATUS", body, "● ACTIVE")
+
+    scores = [m["score"] for m in mets]
+    avg = sum(scores) / len(scores) if scores else 0.0
+    up = sum(1 for x in scores if x > 0)
+    down = sum(1 for x in scores if x < 0)
+    spark = qv.svg_spark(list(index_series.iloc[-120:].values), height=48, color=qv.CYAN) if len(index_series) > 5 else ""
+    body = (
+        f'<div class="qv-big">{avg:+.1f}</div><div style="font-size:11px;color:#58748f;margin-top:6px">평균 신호 점수 · {len(mets)}종목</div>'
+        f'<div class="qv-kv"><div>강세<b class="up">{up}</b></div><div>약세<b class="dn">{down}</b></div></div>'
+        f'<div class="qv-cap">토너먼트에서 로그인하면 내 계좌(총자산·투자 가능 금액)가 이 패널에 연결돼요.</div><div style="margin-top:8px">{spark}</div>'
+    )
+
+    return qv.panel("MARKET STATUS", body, "● LIVE")
+
+
+def wallet_start():
+    import arena_wallet as wallet
+
+    return wallet.START
+
+
+def _tone_cls(v):
+    return "up" if (v or 0) > 0 else "dn" if (v or 0) < 0 else ""
+
+
+def _feed_panel(sel, now):
+    series = sel["series"].iloc[-110:]
+    ma = sel["series"].rolling(20).mean().iloc[-110:]
+    chart = qv.svg_lines({"종가": [float(v) for v in series.values], "MA20": [None if pd.isna(v) else float(v) for v in ma.values]}, height=170, fill_first=True, colors=[qv.CYAN, qv.AMBER])
+    rows = "".join(
+        f'<div class="qv-sig"><span>{i["name"]}</span><span>{i["value"]}</span><b class="{_tone_cls(i["score"])}">{i["score"] * i.get("weight", 1):+d}</b></div>'
+        for i in sel["items"]
+    )
+    day = sel["day"] or 0
+    head = (
+        f'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px"><span style="font-size:20px;font-weight:800">{sel["last"]:,.0f}</span>'
+        f'<span class="{_tone_cls(day)}" style="font-size:12px">{day:+.2f}% · ±{_f(sel["band"], 1)}%/일</span></div>'
+    )
+
+    return qv.panel(f'PRICE FEED · {sel["name"]}', head + chart + rows, f'● {sel["label"]} {sel["score"]:+d}', "")
+
+
+def _life_panel(summary, mets, rules):
+    held = {h["code"]: h for h in (summary["holdings"] if summary else [])}
+    rows = []
+
+    for code, h in held.items():
+        r = rules.get(code) or {}
+        stop, take = r.get("stop") or -8.0, r.get("take") or 15.0
+        rows.append(
+            f'<div class="qv-life"><span>{h["name"]}</span>{qv.svg_track(h["pct"], stop * 1.3, take * 1.3, 0.0)}<b class="{_tone_cls(h["pct"])}">{h["pct"]:+.1f}%</b></div>'
+        )
+
+    for m in mets:
+        if m["code"] in held or len(rows) >= 7:
+            continue
+
+        s = m["series"].iloc[-252:]
+        lo, hi = float(s.min()), float(s.max())
+        p = (m["last"] - lo) / ((hi - lo) or 1) * 100
+        rows.append(f'<div class="qv-life"><span>{m["name"]}</span>{qv.svg_track(p, 0, 100, 50.0)}<b>{p:.0f}%</b></div>')
+
+    note = "보유: 손절↔익절 범위에서 현재 손익 · 관심: 52주 범위 위치"
+
+    return qv.panel("POSITION LIFECYCLE", "".join(rows[:7]) + f'<div class="qv-cap">{note}</div>', f"{len(held)} OPEN")
+
+
+def _heat_panel(mets):
+    tiles = []
+
+    for m in sorted(mets, key=lambda m: -m["score"])[:12]:
+        sc = m["score"]
+        cls = f"h{min(3, sc)}" if sc > 0 else f"c{min(3, -sc)}" if sc < 0 else "h0"
+        tiles.append(f'<div class="qv-tile {cls}"><div class="n">{m["name"]}</div><div class="k">{sc:+d}</div><div class="m">{_f(m["day"], 1, True, "%")}</div></div>')
+
+    return qv.panel("SIGNAL GRID", '<div class="qv-heat">' + "".join(tiles) + "</div>", f"{len(mets)} NAMES")
+
+
+def dashboard(nick, summary, mets, sel, index_series, regime, now, rules):
+    kospi = float(index_series.iloc[-1]) if len(index_series) else None
+    kpct = (index_series.iloc[-1] / index_series.iloc[-2] - 1) * 100 if len(index_series) > 1 else None
+    reg_text = (regime["label"] + (" · 고변동" if regime.get("high_vol") else "")) if regime else "-"
+    chips = _chip(nick or "GUEST", "g") + _chip(f"KOSPI {reg_text}", "a") + _chip("예치금 500만") + _chip(f"{len(mets)}종목 감시")
+    right = (
+        f'<div>KOSPI<b class="{_tone_cls(kpct)}">{_f(kospi, 0)} <span style="font-size:11px">{_f(kpct, 2, True, "%")}</span></b></div>'
+        + (f'<div>EQUITY<b>{summary["equity"] / 10000:,.0f}만</b></div><div>FREE<b class="ok">{summary["free"] / 10000:,.0f}만</b></div>' if summary else "")
+        + f'<div>TIME<b>{now.strftime("%H:%M")}</b></div>'
+    )
+    head = (
+        f'<div class="qv-head"><div><div class="qv-brand">SIHWANG//QUANT<i>v2</i></div>'
+        f'<div class="qv-sub">DAILY-BAR FACTOR KERNEL · TOURNAMENT-ACCOUNT LINKED · PAPER</div><div style="margin-top:6px">{chips}</div></div><div class="qv-hr">{right}</div></div>'
+    )
+    events = []
+
+    for m in sorted(mets, key=lambda m: -abs(m["score"]))[:10]:
+        tone = "u" if m["score"] > 0 else "d" if m["score"] < 0 else ""
+        events.append(f'{m["name"]} <span class="{tone}">{m["label"]} {m["score"]:+d}</span> · ±{_f(m["band"], 1)}%')
+
+    if summary:
+        for hold in summary["holdings"]:
+            events.append(f'POS {hold["name"]} {hold["qty"]:,}주 <span class="{"u" if hold["pct"] >= 0 else "d"}">{hold["pct"]:+.1f}%</span>')
+
+    out = head + _ticker(events)
+
+    if not sel:
+        return out + qv.panel("NO FEED", '<div class="qv-cap" style="font-size:12px">아래 입력칸에 관심 종목을 넣거나 토너먼트 계좌에서 종목을 사면 터미널이 채워져요.</div>')
+
+    out += '<div class="qv-row qv-r3">' + _status_panel(summary, mets, index_series) + _feed_panel(sel, now)
+    out += '<div class="qv-stack">' + _life_panel(summary, mets, rules) + _heat_panel(mets) + "</div></div>"
+
+    # 국면 지도 (어트랙터)
+    reg = qx.regime(sel["series"]) or {}
+    svg = attractor_svg(sel["series"], w=720, h=340, framed=False)
+    hud = (
+        _chip("REGIME " + str(reg.get("label", "-")), "a") + (_chip("HIGH-VOL", "r") if reg.get("high_vol") else "")
+        + _chip(f'60D GAP {_f(reg.get("gap"), 1, True, "%")}') + _chip(f'VOL PCT {_f(reg.get("vol_pct"), 0, False, "%")}') + _chip(f'RSI {_f(sel["rsi"], 0)}')
+    )
+    out += qv.panel(f'PHASE-SPACE ENGINE · {sel["name"]}', svg + f'<div style="margin-top:4px">{hud}</div>'
+                    '<div class="qv-cap">모멘텀(20일) × 변동성(20일) × 고점 대비 낙폭 3축에 최근 150일 궤적. 파랑=과거 → 주황=최근, 하얀 원=오늘.</div>', f'● {len(reg.get("rows", []) or [])} REGIMES' if reg else "")
+
+    # 수익률 흐름 + 분포 + 변동성
+    rets = _daily(sel["series"])
+    flow = rets.iloc[-120:]
+    cum = ((1 + flow / 100).cumprod() - 1) * 100
+    out += '<div class="qv-row">' + qv.panel("RETURN FLOW · 일간 수익률", qv.svg_bars([float(v) for v in flow.values], height=150, overlay=[float(v) for v in cum.values]),
+                                          f'NET {cum.iloc[-1]:+.1f}% / {len(flow)}D', "am") + "</div>"
+    q05, q01 = float(rets.quantile(0.05)), float(rets.quantile(0.01))
+    vol20 = (sel["series"].pct_change().rolling(20).std() * math.sqrt(252) * 100).dropna().iloc[-150:]
+    vol_rank = float((vol20 <= vol20.iloc[-1]).mean() * 100) if len(vol20) else 0.0
+    out += (
+        '<div class="qv-row qv-r2">'
+        + qv.panel("VAR WALL · 수익률 분포", qv.svg_hist([float(v) for v in rets.values], {"VaR95": q05, "VaR99": q01}), f"VaR95 {q05:.2f}%", "rd")
+        + qv.panel("VOL CASCADE · 20일 변동성", qv.svg_lines({"변동성": [float(v) for v in vol20.values]}, height=150, fill_first=True, colors=[qv.AMBER]), f"PCT {vol_rank:.0f}%", "am")
+        + "</div>"
+    )
+
+    return out
+
+
 def render(load, days, rf, now=None):
     now = now or datetime.datetime.now(KST)
     today = now.date()
     md(CSS)
+    qv.md(qv.PAGE_CSS)
+    head = st.container()
 
     try:
         import arena_invest as inv
@@ -395,9 +574,10 @@ def render(load, days, rf, now=None):
     rows, _ = qd.index_closes("KOSPI")
     index_series = qc.to_series(rows)
     regime = qx.regime(index_series) if len(index_series) >= 120 else None
-    _strip(nick, summary, (regime["label"] + (" · 고변동" if regime and regime.get("high_vol") else "")) if regime else "", now)
 
-    watch = st.text_input("관심 종목 (쉼표로 구분, 최대 10개)", key="qt_watch", placeholder="예: 삼성전자, SK하이닉스, 현대차")
+    c1, c2 = st.columns([4, 2])
+    watch = c1.text_input("관심 종목 (쉼표로 구분, 최대 10개)", key="qt_watch", placeholder="예: 삼성전자, SK하이닉스, 현대차")
+    use_movers = c2.checkbox("오후 시황 급등·급락 포함", key="qt_movers", value=False)
     stocks = [(h["code"], h["name"]) for h in holdings]
 
     for text in [t.strip() for t in watch.replace("，", ",").split(",") if t.strip()][:10]:
@@ -408,7 +588,7 @@ def render(load, days, rf, now=None):
 
     snapshot = st.session_state.get("snapshot") or {}
 
-    if st.checkbox("오후 시황 급등·급락 종목도 넣기", key="qt_movers", value=False):
+    if use_movers:
         for k in ("gainers", "losers"):
             for s_ in (snapshot.get(k) or [])[:5]:
                 if isinstance(s_, dict) and s_.get("symbol") and s_.get("name"):
@@ -419,24 +599,29 @@ def render(load, days, rf, now=None):
 
     stocks = stocks[:14]
     params = signal_settings()
-
-    if summary:
-        iv.render_alerts(nick, data, summary, today)
-
-    tab_grid, tab_pair, tab_map, tab_acct = st.tabs(["📡 신호 그리드", "⚖️ 페어", "🌀 국면 지도", "💼 내 계좌"])
     mets = load_many(load, stocks, days, params) if stocks else []
     by_code = {m["code"]: m for m in mets}
+    sel = None
 
-    with tab_grid:
-        if not mets:
-            st.info("관심 종목을 입력하거나 토너먼트 계좌에서 종목을 사면 신호 그리드가 채워져요.")
+    if mets:
+        pick = st.selectbox("자세히 볼 종목", [m["code"] for m in mets], format_func=lambda c: by_code[c]["name"], key="qt_pick")
+        sel = by_code[pick]
+
+    rules = inv.rules_of(data, key) if data is not None else {}
+
+    with head:
+        if summary:
+            iv.render_alerts(nick, data, summary, today)
+
+        qv.md(dashboard(nick, summary, mets, sel, index_series, regime, now, rules))
+
+    tab_order, tab_pair, tab_acct = st.tabs(["⚡ 주문·규칙", "⚖️ 페어", "💼 내 계좌"])
+
+    with tab_order:
+        if not sel:
+            st.info("관심 종목을 입력하거나 토너먼트 계좌에서 종목을 사면 주문 패널이 열려요.")
         else:
-            mets.sort(key=lambda m: -m["score"])
-            md(grid_html(mets))
-            st.caption("타일 숫자 = 기술 신호 점수(−5~+5): RSI·MACD·볼린저·이평 배열·스토캐스틱. 빨강=강세, 파랑=약세. 참고용이며 매수·매도 지시가 아니에요. ±% = 평소 하루 등락폭(1σ).")
-            pick = st.selectbox("자세히 볼 종목", [m["code"] for m in mets], format_func=lambda c: by_code[c]["name"], key="qt_pick")
-
-            _sizing_and_order(nick, summary, by_code[pick], today, inv, iv, data)
+            _sizing_and_order(nick, summary, sel, today, inv, iv, data)
 
     with tab_pair:
         names = {m["name"]: m for m in mets}
@@ -448,7 +633,7 @@ def render(load, days, rf, now=None):
 
             if table:
                 st.markdown("##### 공적분 스캔 (모든 쌍)")
-                st.dataframe(pd.DataFrame(table).drop(columns=["a", "b"]).set_index("쌍").round(2), use_container_width=True)
+                qv.table(pd.DataFrame(table).drop(columns=["a", "b"]).set_index("쌍").round(2))
                 st.caption("ADF가 −3.34 이하(5%)면 두 종목의 스프레드가 평균으로 돌아오는 경향이 통계적으로 있다는 뜻이에요. 1년 일봉은 표본이 짧아 우연히 나오는 경우도 많아요.")
 
             c1, c2 = st.columns(2)
@@ -475,42 +660,17 @@ def render(load, days, rf, now=None):
                     + cell("최대 낙폭", _f(bt["mdd"], 1, False, "%"), f"보유 비중 {_f(bt['exposure'], 0, False, '%')}", "qt-dn")
                     + "</div>"
                 )
-                st.line_chart(pd.DataFrame({"스프레드": res["spread"]}), height=170)
-                st.line_chart(pd.DataFrame({"z-score": res["z"], "+진입": z_in, "-진입": -z_in}), height=170)
-                st.line_chart(pd.DataFrame({"정적 β": res["beta"], "칼만 β": res["kalman_series"]}), height=140)
+                qv.line(pd.DataFrame({"스프레드": res["spread"]}), height=170)
+                qv.line(pd.DataFrame({"z-score": res["z"], "+진입": z_in, "-진입": -z_in}), height=170)
+                qv.line(pd.DataFrame({"정적 β": res["beta"], "칼만 β": res["kalman_series"]}), height=140)
 
                 if len(bt["equity"]):
-                    st.line_chart(bt["equity"].rename("규칙 자산곡선(검증구간)"), height=150)
+                    qv.line(bt["equity"].rename("규칙 자산곡선(검증구간)"), height=150)
 
                 st.caption(
                     f"앞 {res['train']}일로 β를 정하고 나머지 구간에서 z-score 규칙(왕복 비용 0.1%)을 시험했어요. 실제 페어 트레이딩은 한쪽을 공매도해야 하는데 모의 계좌는 매수만 되니, "
                     "여기서는 '어느 쪽이 싸게 보이는지'를 참고하는 용도로 쓰세요. 투자 권유가 아닙니다."
                 )
-
-    with tab_map:
-        if not mets:
-            st.info("관심 종목을 넣으면 국면 지도가 그려져요.")
-        else:
-            pick = st.selectbox("종목", [m["code"] for m in mets], format_func=lambda c: by_code[c]["name"], key="qt_map")
-            m = by_code[pick]
-            svg = attractor_svg(m["series"])
-
-            if svg:
-                md(svg)
-
-            reg = qx.regime(m["series"])
-
-            if reg:
-                md(
-                    '<div class="qt-strip">'
-                    + cell("현재 국면", reg["label"] + (" · 고변동" if reg["high_vol"] else ""), f"60일선 대비 {_f(reg.get('gap'), 1, True, '%')}", "")
-                    + cell("변동성 위치", _f(reg.get("vol_pct"), 0, False, "%"), "과거 중 상위 몇 %인지", "")
-                    + cell("신호", f"{m['score']:+d}", m["label"], _tone(m["score"]))
-                    + "</div>"
-                )
-                st.dataframe(pd.DataFrame(reg["rows"]).set_index("국면").round(1), use_container_width=True)
-
-            st.caption("3축(20일 모멘텀 × 20일 변동성 × 고점 대비 낙폭)에 최근 150일의 궤적을 그렸어요. 파랑이 과거, 주황이 최근이고 하얀 동그라미가 오늘이에요. 모양이 비슷하면 비슷한 국면이라는 뜻일 뿐 미래를 알려 주진 않아요.")
 
     with tab_acct:
         if not summary:
@@ -616,4 +776,4 @@ def _account_tab(load, days, summary, data, key, inv, index_series, params=None)
         {"종목": c["name"], "매수일": c["buy"], "매도일": c["sell"], "수익(%)": round(c["ret"], 2), "손익(원)": round(c["pnl"]), "보유(일)": c["days"], "KOSPI(%)": None if c["bench"] is None else round(c["bench"], 2)}
         for c in card["closed"][-20:]
     ]
-    st.dataframe(pd.DataFrame(table).set_index("종목"), use_container_width=True)
+    qv.table(pd.DataFrame(table).set_index("종목"))

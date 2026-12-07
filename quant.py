@@ -7,6 +7,7 @@ import streamlit as st
 
 import quant_calc as qc
 import quant_ext as qx
+import quant_viz as qv
 import quant_data as qd
 
 from device import sidebar_state as _sidebar_state
@@ -158,6 +159,7 @@ def pick(label, key, default=""):
     return {"code": code, "name": name}
 
 
+qv.md(qv.PAGE_CSS)
 st.title("📐 퀀트 분석")
 st.caption(f"계산 엔진: {qc.engine_label()} · 가격은 토스·네이버 공개 일봉 · 골드만삭스 계정 필요 없음")
 
@@ -253,17 +255,17 @@ with tab_main:
         frame = pd.concat({entry["name"]: qc.rebased(series) for entry, series, _ in loaded}, axis=1)
 
         st.markdown("##### 기간 시작일을 100으로 맞춘 주가 비교" if len(loaded) > 1 else "##### 주가 흐름 (시작일 = 100)")
-        st.line_chart(frame, height=260)
+        qv.line(frame, height=260)
 
         draw = pd.concat({entry["name"]: qc.drawdown_series(series) for entry, series, _ in loaded}, axis=1)
 
         st.markdown("##### 고점 대비 낙폭(%)")
-        st.line_chart(draw, height=200)
+        qv.line(draw, height=200)
 
         vols = pd.concat({entry["name"]: qc.rolling_vol(series) for entry, series, _ in loaded}, axis=1)
 
         st.markdown("##### 20일 변동성(연환산 %)")
-        st.line_chart(vols, height=200)
+        qv.line(vols, height=200)
 
     if len(loaded) == 2:
         (e1, s1, _), (e2, s2, _) = loaded
@@ -317,7 +319,7 @@ with tab_main:
                         rows = [row for row in pool.map(work, movers[:10]) if row]
 
                 if rows:
-                    st.dataframe(pd.DataFrame(rows).set_index("종목").round(1), use_container_width=True)
+                    qv.table(pd.DataFrame(rows).set_index("종목").round(1), use_container_width=True)
                     st.caption("오늘 등락(σ): 오늘 등락률 ÷ 이 종목의 평소 하루 등락폭(1σ). 2σ를 넘으면 평소보다 이례적인 움직임이에요.")
                 else:
                     st.warning("가격을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.")
@@ -372,7 +374,7 @@ with tab_sig:
                     + "</div>",
                     unsafe_allow_html=True,
                 )
-                st.dataframe(pd.DataFrame(reg["rows"]).set_index("국면").round(1), use_container_width=True)
+                qv.table(pd.DataFrame(reg["rows"]).set_index("국면").round(1), use_container_width=True)
                 st.caption(f"이 종목의 과거 {reg['days']}거래일 기준. '이후 20일 평균'은 그 국면이던 날로부터 20거래일 뒤 수익률의 평균이에요.")
 
         st.subheader("시장 대비 (팩터)")
@@ -464,8 +466,8 @@ with tab_port:
                 })
 
             st.markdown("##### 비중 방식별 결과")
-            st.dataframe(pd.DataFrame(table).set_index("방식").round(2), use_container_width=True)
-            st.line_chart(pd.concat({p["label"]: p["equity"] for p in report["portfolios"]}, axis=1), height=240)
+            qv.table(pd.DataFrame(table).set_index("방식").round(2), use_container_width=True)
+            qv.line(pd.concat({p["label"]: p["equity"] for p in report["portfolios"]}, axis=1), height=240)
             st.caption("최소분산·위험균등 비중은 과거 데이터로 계산한 값이라 미래에도 그대로 좋다는 뜻은 아니에요. 매 기간 리밸런싱 없이 처음 비중을 유지한 것으로 단순 계산했어요.")
 
 
@@ -517,17 +519,17 @@ with tab_bt:
                 + "</div>",
                 unsafe_allow_html=True,
             )
-            st.line_chart(pd.concat({result["name"]: result["equity"], "매수후보유": result["buyhold"]}, axis=1), height=260)
+            qv.line(pd.concat({result["name"]: result["equity"], "매수후보유": result["buyhold"]}, axis=1), height=260)
 
             if result["trades"]:
                 trade_rows = [
                     {"진입": t["in"].date(), "청산": ("보유 중" if t.get("open") else t["out"].date()), "수익(%)": round(t["ret"], 2)}
                     for t in result["trades"][-15:]
                 ]
-                st.dataframe(pd.DataFrame(trade_rows).set_index("진입"), use_container_width=True)
+                qv.table(pd.DataFrame(trade_rows).set_index("진입"), use_container_width=True)
 
         with st.expander("전략 한눈에 비교 (기본 설정)", expanded=False):
-            st.dataframe(pd.DataFrame(qx.compare_strategies(series, fee)).set_index("전략").round(1), use_container_width=True)
+            qv.table(pd.DataFrame(qx.compare_strategies(series, fee)).set_index("전략").round(1), use_container_width=True)
 
         st.caption("신호가 난 다음 거래일 종가에 체결한 것으로 계산했어요(미래를 미리 보지 않도록). 과거 성과는 미래를 보장하지 않으며, 투자 권유가 아닙니다.")
 
@@ -556,11 +558,11 @@ with tab_sim:
                 unsafe_allow_html=True,
             )
             st.markdown("##### 가격 부채꼴 (현재가 = 100)")
-            st.line_chart(mc["fan"], height=260)
+            qv.line(mc["fan"], height=260)
             edges, counts = mc["hist"]
             hist = pd.DataFrame({"경로 수": counts}, index=[f"{e:+.0f}%" for e in edges])
             st.markdown("##### 마지막 날 수익률 분포")
-            st.bar_chart(hist, height=200)
+            qv.bars(hist, height=200)
             st.caption("과거 일간 수익률을 무작위로 다시 뽑아 만든 가상 경로예요. 앞으로의 예측이 아니라 '과거 같은 흔들림이 반복된다면'의 범위입니다.")
 
 
