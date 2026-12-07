@@ -12,7 +12,7 @@ import streamlit as st
 
 GREEN, RED, BLUE, AMBER, CYAN = "#38e08c", "#ff5d5d", "#4da3ff", "#ffb454", "#5fd7ff"
 PALETTE = [CYAN, AMBER, "#c792ea", GREEN, "#ff8fab", "#9ad1ff"]
-MUTED = "#58748f"
+MUTED = "#8fb0cf"
 
 PAGE_CSS = """
 <style>
@@ -24,18 +24,18 @@ html body .stApp [data-testid="stSidebar"] *{color:#9db6cf!important}
 html body .stApp [data-testid="stMainBlockContainer"],html body .stApp .block-container{padding-top:1.2rem!important;max-width:1500px}
 html body .stApp h1,html body .stApp h2,html body .stApp h3,html body .stApp h4,html body .stApp h5{color:#e6f1ff!important;font-family:inherit!important;letter-spacing:-.01em}
 html body .stApp h1{font-size:1.35rem!important;font-weight:800!important}
-html body .stApp h5{font-size:.82rem!important;color:#58748f!important;letter-spacing:.09em;text-transform:uppercase;font-weight:700!important;margin-top:.9rem!important}
+html body .stApp h5{font-size:.82rem!important;color:#8fb0cf!important;letter-spacing:.09em;text-transform:uppercase;font-weight:700!important;margin-top:.9rem!important}
 html body .stApp [data-testid="stMarkdownContainer"] p,html body .stApp [data-testid="stMarkdownContainer"] li,html body .stApp label,html body .stApp [data-testid="stWidgetLabel"] p{color:#a9bfd6!important}
-html body .stApp [data-testid="stCaptionContainer"],html body .stApp [data-testid="stCaptionContainer"] *{color:#6b87a1!important;opacity:1!important;font-size:.78rem!important}
+html body .stApp [data-testid="stCaptionContainer"],html body .stApp [data-testid="stCaptionContainer"] *{color:#a3bdd6!important;opacity:1!important;font-size:.78rem!important}
 html body .stApp [data-testid="stMarkdownContainer"] a{color:#5fd7ff!important}
 html body .stApp hr{border-color:#121b25!important}
 html body .stApp input,html body .stApp textarea,html body .stApp [data-baseweb="select"]>div,html body .stApp [data-baseweb="input"],html body .stApp [data-baseweb="base-input"]{background:#0a0e13!important;color:#e6f1ff!important;border-color:#1c2733!important;font-family:inherit!important}
-html body .stApp input::placeholder,html body .stApp textarea::placeholder{color:#4d6379!important}
+html body .stApp input::placeholder,html body .stApp textarea::placeholder{color:#7f98b0!important}
 html body .stApp [data-baseweb="select"] *{color:#e6f1ff!important}
 html body .stApp .stButton>button,html body .stApp [data-testid^="stBaseButton"]{background:#0c131b!important;color:#cfe3ff!important;border:1px solid #1f2d3b!important;border-radius:8px!important;font-family:inherit!important}
 html body .stApp .stButton>button:hover{border-color:#38e08c!important;color:#38e08c!important}
 html body .stApp [data-testid="stBaseButton-primary"],html body .stApp .stButton>button[kind="primary"]{background:#0f3a2a!important;border-color:#38e08c!important;color:#38e08c!important}
-html body .stApp button[data-baseweb="tab"] p{color:#58748f!important;font-weight:700!important;font-family:inherit!important;font-size:.82rem!important}
+html body .stApp button[data-baseweb="tab"] p{color:#8fb0cf!important;font-weight:700!important;font-family:inherit!important;font-size:.82rem!important}
 html body .stApp button[data-baseweb="tab"][aria-selected="true"] p{color:#38e08c!important}
 html body .stApp [data-baseweb="tab-highlight"]{background:#38e08c!important}
 html body .stApp [data-baseweb="tab-border"]{background:#121b25!important}
@@ -49,8 +49,8 @@ html body .stApp [data-testid="stCheckbox"] label span,html body .stApp [data-te
 
 /* 공통 패널 */
 .qv-p{background:#090d12;border:1px solid #16202b;border-radius:10px;padding:10px 12px;margin:0;min-width:0;position:relative}
-.qv-h{display:flex;justify-content:space-between;align-items:center;font-size:9.5px;letter-spacing:.1em;color:#58748f;text-transform:uppercase;margin-bottom:6px;gap:8px}
-.qv-h b{color:#7fa0bf;font-weight:700}.qv-tag{color:#38e08c;font-size:9px;white-space:nowrap}.qv-tag.am{color:#ffb454}.qv-tag.rd{color:#ff5d5d}
+.qv-h{display:flex;justify-content:space-between;align-items:center;font-size:11.6px;letter-spacing:.1em;color:#8fb0cf;text-transform:uppercase;margin-bottom:6px;gap:8px}
+.qv-h b{color:#7fa0bf;font-weight:700}.qv-tag{color:#38e08c;font-size:11px;white-space:nowrap}.qv-tag.am{color:#ffb454}.qv-tag.rd{color:#ff5d5d}
 .qv-row{display:grid;gap:8px;margin:8px 0}
 .qv-r3{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,1.5fr)}
 .qv-r2{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -58,40 +58,40 @@ html body .stApp [data-testid="stCheckbox"] label span,html body .stApp [data-te
 .qv-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:10px;padding:2px 2px 8px;border-bottom:1px solid #121b25;margin-bottom:6px}
 .qv-brand{font-size:24px;font-weight:800;color:#ffb454;letter-spacing:.02em;line-height:1}
 .qv-brand i{font-style:normal;color:#38e08c;font-size:15px;margin-left:6px}
-.qv-sub{font-size:9px;color:#58748f;letter-spacing:.08em;margin-top:5px}
+.qv-sub{font-size:11px;color:#8fb0cf;letter-spacing:.08em;margin-top:5px}
 .qv-hr{display:flex;gap:18px;flex-wrap:wrap}
-.qv-hr div{font-size:9px;color:#58748f;letter-spacing:.08em;text-transform:uppercase}.qv-hr b{display:block;font-size:17px;color:#cfe3ff;letter-spacing:0;margin-top:1px;font-variant-numeric:tabular-nums}
-.qv-chip{display:inline-block;border:1px solid #243a52;border-radius:4px;padding:1px 6px;font-size:9px;color:#7fa0bf;margin:0 4px 3px 0;letter-spacing:.05em}
+.qv-hr div{font-size:11px;color:#8fb0cf;letter-spacing:.08em;text-transform:uppercase}.qv-hr b{display:block;font-size:17px;color:#cfe3ff;letter-spacing:0;margin-top:1px;font-variant-numeric:tabular-nums}
+.qv-chip{display:inline-block;border:1px solid #243a52;border-radius:4px;padding:1px 6px;font-size:11px;color:#7fa0bf;margin:0 4px 3px 0;letter-spacing:.05em}
 .qv-chip.g{border-color:#1f5c43;color:#38e08c}.qv-chip.a{border-color:#6b4a1c;color:#ffb454}.qv-chip.r{border-color:#6b2a2a;color:#ff7b7b}
-.qv-ticker{overflow:hidden;white-space:nowrap;border-top:1px solid #121b25;border-bottom:1px solid #121b25;padding:4px 0;margin:6px 0;font-size:10px;color:#58748f;letter-spacing:.06em}
+.qv-ticker{overflow:hidden;white-space:nowrap;border-top:1px solid #121b25;border-bottom:1px solid #121b25;padding:4px 0;margin:6px 0;font-size:12.2px;color:#8fb0cf;letter-spacing:.06em}
 .qv-ticker span{display:inline-block;padding-left:100%;animation:qvmq 60s linear infinite}
 @keyframes qvmq{to{transform:translateX(-100%)}}
 .qv-ticker b{color:#9db6cf;font-weight:500;margin-right:26px}.qv-ticker .u{color:#ff7b7b}.qv-ticker .d{color:#6fb1ff}.qv-ticker .g{color:#38e08c}
 .qv-big{font-size:58px;font-weight:800;color:#38e08c;line-height:1;letter-spacing:-.03em;text-shadow:0 0 18px rgba(56,224,140,.25);font-variant-numeric:tabular-nums}
 .qv-big small{font-size:18px;font-weight:700;margin-left:4px;color:#2c9d68}
 .qv-kv{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:10px}
-.qv-kv div{font-size:9px;color:#58748f;letter-spacing:.07em;text-transform:uppercase}.qv-kv b{display:block;font-size:13.5px;color:#cfe3ff;letter-spacing:0;margin-top:1px;font-variant-numeric:tabular-nums}
-.qv-badge{display:inline-block;background:#0f3a2a;border:1px solid #38e08c;color:#38e08c;font-size:9px;border-radius:3px;padding:0 5px;margin-left:6px}
+.qv-kv div{font-size:11px;color:#8fb0cf;letter-spacing:.07em;text-transform:uppercase}.qv-kv b{display:block;font-size:16.5px;color:#cfe3ff;letter-spacing:0;margin-top:1px;font-variant-numeric:tabular-nums}
+.qv-badge{display:inline-block;background:#0f3a2a;border:1px solid #38e08c;color:#38e08c;font-size:11px;border-radius:3px;padding:0 5px;margin-left:6px}
 .qv-badge.r{background:#3a1212;border-color:#ff5d5d;color:#ff5d5d}.qv-badge.a{background:#3a2a0f;border-color:#ffb454;color:#ffb454}
 .qv-bar{height:5px;border-radius:3px;background:#121b25;overflow:hidden;margin-top:4px}.qv-bar i{display:block;height:100%;background:#38e08c}
 .up{color:#ff6b6b!important}.dn{color:#6fb1ff!important}.ok{color:#38e08c!important}.am{color:#ffb454!important}
-.qv-sig{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 54px;gap:6px;align-items:center;font-size:10.5px;padding:3px 0;border-top:1px solid #101820}
-.qv-sig span:first-child{color:#8aa5be;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qv-sig b{text-align:right;font-variant-numeric:tabular-nums}
-.qv-life{display:grid;grid-template-columns:62px minmax(0,1fr) 52px;gap:6px;align-items:center;font-size:10px;padding:3px 0}
-.qv-life span:first-child{color:#8aa5be;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qv-life b{text-align:right;font-variant-numeric:tabular-nums}
+.qv-sig{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 66px;gap:6px;align-items:center;font-size:12.8px;padding:3px 0;border-top:1px solid #101820}
+.qv-sig span:first-child{color:#bcd3ea;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qv-sig b{text-align:right;font-variant-numeric:tabular-nums}
+.qv-life{display:grid;grid-template-columns:78px minmax(0,1fr) 64px;gap:6px;align-items:center;font-size:12.2px;padding:3px 0}
+.qv-life span:first-child{color:#bcd3ea;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qv-life b{text-align:right;font-variant-numeric:tabular-nums}
 .qv-heat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
 .qv-tile{border-radius:5px;padding:5px 3px;text-align:center;color:#fff;font-family:inherit;min-width:0}
-.qv-tile .k{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}.qv-tile .n{font-size:8.5px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qv-tile .m{font-size:8.5px;opacity:.8}
+.qv-tile .k{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}.qv-tile .n{font-size:10.4px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qv-tile .m{font-size:10.4px;opacity:.8}
 .h3{background:#a82c38}.h2{background:#7b2c36}.h1{background:#4d2b32}.h0{background:#1a232e}.c1{background:#26364f}.c2{background:#25437f}.c3{background:#1f50b5}
-.qv-tbl{width:100%;border-collapse:collapse;font-size:11.5px}.qv-tbl th,.qv-tbl td{padding:5px 7px;border-bottom:1px solid #121b25;text-align:right;white-space:nowrap;color:#cfe3ff}
-.qv-tbl th{color:#58748f;font-weight:500;font-size:10px;letter-spacing:.06em}.qv-tbl td:first-child,.qv-tbl th:first-child{text-align:left}
+.qv-tbl{width:100%;border-collapse:collapse;font-size:14px}.qv-tbl th,.qv-tbl td{padding:5px 7px;border-bottom:1px solid #121b25;text-align:right;white-space:nowrap;color:#cfe3ff}
+.qv-tbl th{color:#8fb0cf;font-weight:500;font-size:12.2px;letter-spacing:.06em}.qv-tbl td:first-child,.qv-tbl th:first-child{text-align:left}
 .qv-scroll{overflow-x:auto}
-.qv-cap{font-size:10px;color:#58748f;margin-top:4px;line-height:1.45}
+.qv-cap{font-size:12.2px;color:#8fb0cf;margin-top:4px;line-height:1.45}
 /* 기존 지표 카드(.qc)를 터미널 색으로 */
 html body .stApp .qc{background:#090d12;border:1px solid #16202b!important;border-radius:10px}
-html body .stApp .qc .k{color:#58748f;opacity:1;font-size:10px;letter-spacing:.07em}
+html body .stApp .qc .k{color:#8fb0cf;opacity:1;font-size:12.2px;letter-spacing:.07em}
 html body .stApp .qc .v{color:#e6f1ff}html body .stApp .qc .v.up{color:#ff6b6b}html body .stApp .qc .v.dn{color:#6fb1ff}
-html body .stApp .qc .s{color:#6b87a1;opacity:1}
+html body .stApp .qc .s{color:#a3bdd6;opacity:1}
 
 /* ===== NEON 레이어: 더 화려하고 입체적으로 ===== */
 html body .stApp{background:
@@ -119,13 +119,13 @@ html body .stApp .qc{position:relative;overflow:hidden;background:linear-gradien
 html body .stApp .qc::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(#4da3ff,#38e08c);box-shadow:0 0 12px rgba(77,163,255,.8)}
 html body .stApp .qc::after{content:"";position:absolute;right:-30px;top:-30px;width:90px;height:90px;border-radius:50%;background:radial-gradient(circle,rgba(77,163,255,.16),transparent 70%)}
 html body .stApp .qc:hover{transform:translateY(-2px);border-color:#2f5b86!important;box-shadow:0 12px 28px -14px #000,0 0 26px -8px rgba(77,163,255,.7)}
-html body .stApp .qc .k{color:#6f93b5;font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;font-weight:700}
+html body .stApp .qc .k{color:#9fc0df;font-size:11.6px;letter-spacing:.12em;text-transform:uppercase;font-weight:700}
 html body .stApp .qc .v{font-size:1.75rem;font-weight:800;letter-spacing:-.02em;color:#f0f7ff;text-shadow:0 0 16px rgba(160,210,255,.28);font-variant-numeric:tabular-nums}
 html body .stApp .qc .v.up{color:#ff6b6b;text-shadow:0 0 18px rgba(255,93,93,.55)}
 html body .stApp .qc .v.dn{color:#6fb1ff;text-shadow:0 0 18px rgba(77,163,255,.6)}
 html body .stApp .qc:has(.v.up)::before{background:linear-gradient(#ff5d5d,#ff9a5d);box-shadow:0 0 12px rgba(255,93,93,.8)}
 html body .stApp .qc:has(.v.up)::after{background:radial-gradient(circle,rgba(255,93,93,.16),transparent 70%)}
-html body .stApp .qc .s{color:#5f7d99;font-size:10.5px}
+html body .stApp .qc .s{color:#9ab6d0;font-size:12.8px}
 /* 탭 */
 html body .stApp [data-baseweb="tab-list"]{gap:6px;background:#070b10;border:1px solid #14202c;border-radius:12px;padding:5px;overflow-x:auto}
 html body .stApp button[data-baseweb="tab"]{border-radius:8px;padding:6px 14px;height:auto;background:transparent;transition:background .15s}
@@ -142,13 +142,28 @@ html body .stApp [data-testid="stExpander"]{background:linear-gradient(160deg,#0
 .qv-p svg path[stroke-width],.qv-p svg polyline{filter:drop-shadow(0 0 3px rgba(95,215,255,.45))}
 .qt-c,.qt-p{background:linear-gradient(155deg,#0d151d,#080c11)!important;border:1px solid #1a2a3a!important;border-radius:12px;box-shadow:0 8px 22px -14px #000,0 0 16px -12px rgba(77,163,255,.6);position:relative;overflow:hidden}
 .qt-c::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:linear-gradient(#4da3ff,#38e08c);box-shadow:0 0 10px rgba(77,163,255,.8)}
-.qt-l{color:#6f93b5!important;font-weight:700}
+.qt-l{color:#9fc0df!important;font-weight:700}
 .qt-v{text-shadow:0 0 14px rgba(160,210,255,.25)}.qt-up{text-shadow:0 0 14px rgba(255,93,93,.5)}.qt-dn{text-shadow:0 0 14px rgba(77,163,255,.55)}.qt-ok{text-shadow:0 0 14px rgba(56,224,140,.5)}
 .qt-t{box-shadow:0 6px 16px -10px #000,0 0 14px -8px currentColor}
 /* 표 */
 .qv-tbl tbody tr:hover td{background:rgba(77,163,255,.07)}
-.qv-tbl th{border-bottom:1px solid #223548;color:#6f93b5}
+.qv-tbl th{border-bottom:1px solid #223548;color:#9fc0df}
 @media (max-width:640px){html body .stApp .qc .v{font-size:1.45rem}html body .stApp [data-baseweb="tab-list"]{padding:3px}}
+
+/* ===== 가독성 · 다크 고정 ===== */
+html body .stApp,html body .stApp [data-testid="stAppViewContainer"],html body .stApp [data-testid="stMain"]{color-scheme:dark}
+html body .stApp [data-testid="stMarkdownContainer"] p,html body .stApp [data-testid="stMarkdownContainer"] li{font-size:.97rem;color:#d3e4f6!important}
+html body .stApp label,html body .stApp [data-testid="stWidgetLabel"] p{font-size:.92rem!important;color:#dbe9f8!important;font-weight:600}
+html body .stApp [data-testid="stCaptionContainer"],html body .stApp [data-testid="stCaptionContainer"] *{font-size:.86rem!important;color:#9fbad4!important}
+html body .stApp [data-testid="stAlert"],html body .stApp [data-testid="stAlertContainer"],html body .stApp [data-baseweb="notification"]{background:linear-gradient(160deg,#0f1b27,#0a131c)!important;border:1px solid #24405a!important;border-radius:12px!important;color:#e6f1ff!important}
+html body .stApp [data-testid="stAlert"] *,html body .stApp [data-testid="stAlertContainer"] *{color:#e6f1ff!important;font-size:.95rem}
+html body .stApp [data-testid="stRadio"] label p,html body .stApp [data-testid="stCheckbox"] label p{color:#dbe9f8!important;font-size:.92rem!important}
+html body .stApp button[data-baseweb="tab"] p{font-size:.95rem!important;color:#a9c4de!important}
+html body .stApp button[data-baseweb="tab"][aria-selected="true"] p{color:#5dffb0!important;text-shadow:0 0 12px rgba(56,224,140,.6)}
+html body .stApp input,html body .stApp textarea{font-size:.95rem!important}
+html body .stApp input::placeholder,html body .stApp textarea::placeholder{color:#7f98b0!important}
+html body .stApp [data-testid="stExpander"] summary p{font-size:.95rem!important;color:#dbe9f8!important}
+.qv-ticker{font-size:13px}.qv-tbl{font-size:13.5px}
 @media (max-width:900px){.qv-r3,.qv-r2{grid-template-columns:minmax(0,1fr)}.qv-big{font-size:50px}.qv-brand{font-size:20px}.qv-hr{gap:12px}}
 </style>
 """
@@ -215,12 +230,12 @@ def svg_lines(series, width=520, height=200, colors=None, fill_first=False, hlin
 
     grid = "".join(
         f'<line x1="{left}" x2="{width - right}" y1="{top + k * plot_h / 4:.1f}" y2="{top + k * plot_h / 4:.1f}" stroke="#121b25" stroke-width="1"/>'
-        f'<text x="{width - right + 4}" y="{top + k * plot_h / 4 + 3:.1f}" font-size="8.5" fill="#3f566c">{_fmt(hi - k * (hi - lo) / 4)}</text>'
+        f'<text x="{width - right + 4}" y="{top + k * plot_h / 4 + 3:.1f}" font-size="11" fill="#3f566c">{_fmt(hi - k * (hi - lo) / 4)}</text>'
         for k in range(5)
     )
     extra = "".join(
         f'<line x1="{left}" x2="{width - right}" y1="{xy(0, v)[1]:.1f}" y2="{xy(0, v)[1]:.1f}" stroke="{AMBER}" stroke-width="1" stroke-dasharray="3 3" opacity=".7"/>'
-        f'<text x="{left + 2}" y="{xy(0, v)[1] - 3:.1f}" font-size="8" fill="{AMBER}">{esc(k)}</text>'
+        f'<text x="{left + 2}" y="{xy(0, v)[1] - 3:.1f}" font-size="10.5" fill="{AMBER}">{esc(k)}</text>'
         for k, v in (hlines or {}).items()
     )
     body = []
@@ -245,7 +260,7 @@ def svg_lines(series, width=520, height=200, colors=None, fill_first=False, hlin
             ly = pts[-1][1]
             body.append(
                 f'<rect x="{width - right + 1}" y="{ly - 7:.1f}" width="{right - 3}" height="14" rx="2" fill="{color}"/>'
-                f'<text x="{width - right + 4}" y="{ly + 3:.1f}" font-size="8.5" font-weight="700" fill="#04070a">{_fmt(vals[-1])}</text>'
+                f'<text x="{width - right + 4}" y="{ly + 3:.1f}" font-size="11" font-weight="700" fill="#04070a">{_fmt(vals[-1])}</text>'
             )
 
     return f'<svg viewBox="0 0 {width} {height}" width="100%" preserveAspectRatio="none" style="display:block;height:{height}px">{grid}{extra}{"".join(body)}</svg>'
@@ -312,10 +327,10 @@ def svg_hist(values, marks=None, bins=28, width=520, height=150):
         x = (v - lo) / (hi - lo or 1) * width
         out.append(
             f'<line x1="{x:.1f}" x2="{x:.1f}" y1="4" y2="{height - 14}" stroke="{AMBER}" stroke-dasharray="3 3"/>'
-            f'<text x="{min(max(x + 3, 2), width - 44):.1f}" y="{12 + 11 * n_mark}" font-size="8.5" fill="{AMBER}">{esc(label)} {v:+.1f}%</text>'
+            f'<text x="{min(max(x + 3, 2), width - 44):.1f}" y="{12 + 11 * n_mark}" font-size="11" fill="{AMBER}">{esc(label)} {v:+.1f}%</text>'
         )
 
-    out.append(f'<text x="2" y="{height - 2}" font-size="8.5" fill="#3f566c">{lo:+.1f}%</text><text x="{width - 2}" y="{height - 2}" font-size="8.5" text-anchor="end" fill="#3f566c">{hi:+.1f}%</text>')
+    out.append(f'<text x="2" y="{height - 2}" font-size="11" fill="#3f566c">{lo:+.1f}%</text><text x="{width - 2}" y="{height - 2}" font-size="11" text-anchor="end" fill="#3f566c">{hi:+.1f}%</text>')
 
     return f'<svg viewBox="0 0 {width} {height}" width="100%" preserveAspectRatio="none" style="display:block;height:{height}px">{"".join(out)}</svg>'
 
@@ -356,7 +371,7 @@ def svg_track(pos, low, high, mark=0.0, width=200, height=16, zero_label=True):
         f'<svg viewBox="0 0 {width} {height}" width="100%" preserveAspectRatio="none" style="display:block;height:{height}px">'
         f'<rect x="0" y="{height / 2 - 1}" width="{width}" height="2" fill="#121b25"/>'
         f'<rect x="{x1:.1f}" y="{height / 2 - 3}" width="{max(x2 - x1, 1):.1f}" height="6" fill="{color}" opacity=".75"/>'
-        f'<line x1="{zx:.1f}" x2="{zx:.1f}" y1="1" y2="{height - 1}" stroke="#58748f" stroke-width="1"/>'
+        f'<line x1="{zx:.1f}" x2="{zx:.1f}" y1="1" y2="{height - 1}" stroke="#8fb0cf" stroke-width="1"/>'
         f'<line x1="{cur:.1f}" x2="{cur:.1f}" y1="0" y2="{height}" stroke="#fff" stroke-width="2"/></svg>'
     )
 
@@ -395,7 +410,7 @@ def bars(data, height=170, **_):
         f'<rect x="{i * bw + .2:.2f}%" y="{(1 - v / peak) * (height - 22):.1f}" width="{bw - .4:.2f}%" height="{v / peak * (height - 22):.1f}" fill="{CYAN}" opacity=".8"/>'
         for i, v in enumerate(values)
     )
-    labels = f'<text x="2" y="{height - 4}" font-size="8.5" fill="#3f566c">{esc(frame.index[0])}</text><text x="99%" y="{height - 4}" text-anchor="end" font-size="8.5" fill="#3f566c">{esc(frame.index[-1])}</text>'
+    labels = f'<text x="2" y="{height - 4}" font-size="11" fill="#3f566c">{esc(frame.index[0])}</text><text x="99%" y="{height - 4}" text-anchor="end" font-size="11" fill="#3f566c">{esc(frame.index[-1])}</text>'
     md(f'<div class="qv-p" style="margin:6px 0"><svg width="100%" height="{height}" style="display:block">{rects}{labels}</svg></div>')
 
 
