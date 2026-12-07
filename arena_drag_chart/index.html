@@ -1,1 +1,77 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;padding:0;background:#0b0b0e;overflow:hidden;font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR",Segoe UI,sans-serif;-webkit-user-select:none;user-select:none}
+#wrap{position:relative;width:100%;height:360px;border-radius:14px;overflow:hidden;border:1px solid #2a2a33;background:linear-gradient(180deg,#101015,#09090c)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:ns-resize}
+#pnl{position:absolute;left:10px;top:10px;min-width:118px;padding:6px 12px 8px;border:2px solid #444;border-radius:8px;background:rgba(10,10,12,.88);font-weight:900;pointer-events:none;transition:border-color .12s}
+#pnl .k{font-size:11px;letter-spacing:.12em;color:#aaa}#pnl .v{font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums;color:#eee}
+#pnl.long{border-color:#2ee6a0}#pnl.long .v{color:#2ee6a0}#pnl.short{border-color:#ff5d73}#pnl.short .v{color:#ff5d73}
+#pnl.long .k{color:#2ee6a0}#pnl.short .k{color:#ff5d73}
+#name{position:absolute;right:10px;top:10px;text-align:right;pointer-events:none;color:#ddd;font-weight:800;font-size:13px}
+#name small{display:block;color:#9a9aa5;font-weight:600;font-size:11px}
+#hint{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:12px;font-weight:800;color:#bdbdc7;pointer-events:none;letter-spacing:.02em}
+#toast{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);padding:9px 18px;border-radius:12px;font-weight:900;font-size:16px;background:rgba(12,12,16,.94);border:2px solid #555;color:#fff;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
+#toast.on{opacity:1}#toast.win{border-color:#2ee6a0;color:#2ee6a0}#toast.lose{border-color:#ff5d73;color:#ff5d73}
+</style></head><body>
+<div id="wrap"><canvas id="c"></canvas>
+<div id="pnl"><div class="k" id="pk">대기</div><div class="v" id="pv">—</div></div>
+<div id="name"><span id="nm"></span><small id="sub"></small></div>
+<div id="toast"></div>
+<div id="hint">▲ 위로 드래그 = 롱 · ▼ 아래로 드래그 = 숏 · 손을 떼면 청산</div></div>
+<script>
+const SEND=(type,extra)=>window.parent.postMessage(Object.assign({isStreamlitMessage:true,type},extra||{}),"*");
+const cv=document.getElementById("c"),cx=cv.getContext("2d"),pnl=document.getElementById("pnl"),pk=document.getElementById("pk"),pv=document.getElementById("pv"),toast=document.getElementById("toast");
+let A={ticks:[],lev:2,margin:1000000,name:"",unit:"",result:null,enabled:true,height:360};
+let W=0,H=0,DPR=window.devicePixelRatio||1,hold=null,seen="",view=null,tTimer=0;
+function fit(){const r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*DPR;cv.height=H*DPR;cx.setTransform(DPR,0,0,DPR,0,0)}
+function fmt(p){const a=Math.abs(p);return a>=1000?p.toLocaleString("ko-KR",{maximumFractionDigits:a>=100000?0:2}):p.toFixed(a>=10?2:4)}
+function money(v){const s=v<0?"-":"+",a=Math.abs(v);return s+(a>=10000?(a/10000).toFixed(a>=1e6?0:1)+"만":Math.round(a).toLocaleString("ko-KR"))+"원"}
+function last(){const t=A.ticks;return t.length?t[t.length-1]:null}
+function curPnl(){if(!hold||!hold.dir)return 0;const l=last();if(!l)return 0;const m=(l[1]/hold.p0-1)*(hold.dir==="long"?1:-1)*A.lev;return Math.max(m*A.margin,-A.margin)}
+function draw(){
+  cx.clearRect(0,0,W,H);const t=A.ticks;if(t.length<2){cx.fillStyle="#888";cx.font="14px sans-serif";cx.textAlign="center";cx.fillText("시세를 불러오는 중…",W/2,H/2);requestAnimationFrame(draw);return}
+  const padL=8,padR=86,padT=64,padB=34,n=t.length,pts=t.slice(-200);let lo=Infinity,hi=-Infinity;
+  for(const q of pts){lo=Math.min(lo,q[1]);hi=Math.max(hi,q[1])}
+  if(hold){lo=Math.min(lo,hold.p0);hi=Math.max(hi,hold.p0)}
+  let span=(hi-lo)||Math.max(hi*0.001,1e-9);lo-=span*.12;hi+=span*.12;
+  if(!view)view={lo,hi};view.lo+=(lo-view.lo)*.18;view.hi+=(hi-view.hi)*.18;
+  const X=i=>padL+i/(pts.length-1)*(W-padL-padR),Y=p=>padT+(1-(p-view.lo)/(view.hi-view.lo))*(H-padT-padB);
+  cx.strokeStyle="rgba(255,255,255,.06)";cx.lineWidth=1;cx.fillStyle="#7d7d88";cx.font="11px sans-serif";cx.textAlign="left";
+  for(let g=0;g<=4;g++){const p=view.lo+(view.hi-view.lo)*g/4,y=Y(p);cx.beginPath();cx.moveTo(padL,y);cx.lineTo(W-padR,y);cx.stroke();cx.fillText(fmt(p),W-padR+6,y+4)}
+  const up=pts[pts.length-1][1]>=pts[0][1],col=up?"#ff5d73":"#5aa2ff",colg=up?"255,93,115":"90,162,255";
+  const gr=cx.createLinearGradient(0,padT,0,H-padB);gr.addColorStop(0,`rgba(${colg},.28)`);gr.addColorStop(1,`rgba(${colg},0)`);
+  cx.beginPath();pts.forEach((q,i)=>{i?cx.lineTo(X(i),Y(q[1])):cx.moveTo(X(i),Y(q[1]))});
+  cx.lineTo(X(pts.length-1),H-padB);cx.lineTo(X(0),H-padB);cx.closePath();cx.fillStyle=gr;cx.fill();
+  cx.beginPath();pts.forEach((q,i)=>{i?cx.lineTo(X(i),Y(q[1])):cx.moveTo(X(i),Y(q[1]))});
+  cx.shadowColor=col;cx.shadowBlur=10;cx.strokeStyle=col;cx.lineWidth=2.2;cx.lineJoin="round";cx.stroke();cx.shadowBlur=0;
+  const l=pts[pts.length-1],ly=Y(l[1]),lx=X(pts.length-1);
+  cx.setLineDash([4,4]);cx.strokeStyle="rgba(255,255,255,.35)";cx.beginPath();cx.moveTo(padL,ly);cx.lineTo(W-padR,ly);cx.stroke();cx.setLineDash([]);
+  cx.fillStyle=col;cx.beginPath();cx.arc(lx,ly,4+Math.sin(Date.now()/260)*1.2,0,7);cx.fill();
+  cx.fillStyle=col;cx.fillRect(W-padR+2,ly-10,padR-4,20);cx.fillStyle="#111";cx.font="bold 11.5px sans-serif";cx.fillText(fmt(l[1]),W-padR+6,ly+4);
+  if(hold){
+    const ey=Y(hold.p0);cx.setLineDash([6,4]);cx.strokeStyle=hold.dir==="long"?"#2ee6a0":hold.dir==="short"?"#ff5d73":"#bbb";cx.lineWidth=1.6;
+    cx.beginPath();cx.moveTo(padL,ey);cx.lineTo(W-padR,ey);cx.stroke();cx.setLineDash([]);
+    cx.fillStyle=cx.strokeStyle;cx.font="bold 11px sans-serif";cx.fillText("진입 "+fmt(hold.p0),padL+4,ey-5);
+    if(hold.dir){const c=hold.dir==="long"?"46,230,160":"255,93,115";cx.fillStyle=`rgba(${c},.12)`;const y1=Math.min(ey,ly),y2=Math.max(ey,ly);cx.fillRect(padL,y1,W-padL-padR,y2-y1)}
+    cx.beginPath();cx.arc(hold.x,hold.y,26,0,7);cx.strokeStyle=hold.dir==="long"?"#2ee6a0":hold.dir==="short"?"#ff5d73":"#ddd";cx.lineWidth=3;cx.stroke();
+    cx.fillStyle=cx.strokeStyle;cx.font="bold 13px sans-serif";cx.textAlign="center";cx.fillText(hold.dir==="long"?"LONG ▲":hold.dir==="short"?"SHORT ▼":"▲▼",hold.x,hold.y-34);cx.textAlign="left";
+    const v=curPnl();pnl.className=hold.dir||"";pk.textContent=hold.dir==="long"?"LONG "+A.lev+"x":hold.dir==="short"?"SHORT "+A.lev+"x":"방향을 정하세요";pv.textContent=hold.dir?money(v):"—";
+  }else{pnl.className="";pk.textContent="대기";pv.textContent="—"}
+  requestAnimationFrame(draw);
+}
+function down(e){if(!A.enabled||!last()||hold)return;const r=cv.getBoundingClientRect(),l=last();hold={id:e.pointerId,x:e.clientX-r.left,y:e.clientY-r.top,y0:e.clientY,t0:l[0],p0:l[1],dir:null};try{cv.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()}
+function move(e){if(!hold||e.pointerId!==hold.id)return;const r=cv.getBoundingClientRect();hold.x=e.clientX-r.left;hold.y=e.clientY-r.top;const dy=hold.y0-e.clientY;hold.dir=dy>16?"long":dy<-16?"short":null;e.preventDefault()}
+function up(e){if(!hold||e.pointerId!==hold.id)return;const h=hold;hold=null;if(!h.dir)return;const l=last();
+  SEND("streamlit:setComponentValue",{value:{id:Math.random().toString(36).slice(2,10),dir:h.dir,t0:h.t0,sent:Date.now(),seen:l?l[1]:0},dataType:"json"});show("청산 중…","")}
+function show(txt,cls){toast.textContent=txt;toast.className="on "+cls;clearTimeout(tTimer);tTimer=setTimeout(()=>toast.className="",3200)}
+cv.addEventListener("pointerdown",down);cv.addEventListener("pointermove",move);cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);
+function setH(h){SEND("streamlit:setFrameHeight",{height:h})}
+window.addEventListener("message",e=>{const d=e.data;if(!d||d.type!=="streamlit:render")return;A=Object.assign(A,d.args||{});
+  document.getElementById("nm").textContent=A.name||"";document.getElementById("sub").textContent=(A.sub||"");
+  if(A.result&&A.result.id&&A.result.id!==seen){seen=A.result.id;show(A.result.text,A.result.tone||"")}
+  document.getElementById("hint").style.opacity=A.enabled?1:.4;setH(A.height||360);fit()});
+window.addEventListener("resize",fit);
+SEND("streamlit:componentReady",{apiVersion:1});setH(360);fit();requestAnimationFrame(draw);
+</script></body></html>
 
