@@ -959,49 +959,77 @@ def _live_fragment(func):
 
 
 def _drag_trade(nick, code, name, ev, ticks, lev, amount, today):
-    """드래그 한 번 = 진입(눌렀을 때 시세) → 청산(뗀 순간 현재가). 한 번의 저장으로 기록해요."""
+    """드래그 한 번 = 한 번 이상의 진입·청산. 방향을 바꾸면 그 순간 지금 포지션을 청산하고 새 방향으로 진입해요.
+    가격은 화면이 보낸 값이 아니라 서버가 기록한 시세(시각 t0)와 지금 조회한 현재가만 써요. 한 번의 저장으로 기록해요."""
 
     key = store.nick_key(nick)
-    direction = ev.get("dir")
     now_ms = int(time.time() * 1000)
-    entry = next((p for t, p in ticks if t == ev.get("t0")), None)
     base = {"id": ev.get("id")}
+    legs = ev.get("legs") if isinstance(ev.get("legs"), list) and ev.get("legs") else [{"dir": ev.get("dir"), "t0": ev.get("t0")}]
+    legs = legs[:8]
+    tick_map = {t: p for t, p in ticks}
+    entries = []
 
-    if direction not in ("long", "short") or entry is None or now_ms - int(ev.get("t0") or 0) > 10 * 60 * 1000:
-        return {**base, "text": "시세 기록을 찾지 못해 취소했어요", "tone": "lose"}
+    for leg in legs:
+        entry = tick_map.get(leg.get("t0")) if isinstance(leg, dict) else None
+
+        if leg.get("dir") not in ("long", "short") or entry is None or now_ms - int(leg.get("t0") or 0) > 10 * 60 * 1000:
+            return {**base, "text": "시세 기록을 찾지 못해 취소했어요", "tone": "lose"}
+
+        entries.append(entry)
 
     fresh = inv.quote(code)
 
     if not fresh:
         return {**base, "text": "현재가를 불러오지 못해 취소했어요", "tone": "lose"}
 
-    exit_price = fresh["price"]
-    qty = amount * lev / entry
+    exits = entries[1:] + [fresh["price"]]
     now_text = datetime.datetime.now(KST).isoformat(timespec="seconds")
-    order = {"code": code, "name": name, "dir": direction, "lev": lev, "qty": qty, "price": entry, "rule": {}}
+    state = {"pnl": 0.0, "done": 0, "problem": ""}
 
     def mutate(d):
-        problem = inv.apply_margin_open(d, key, today.year, today.month, order, now_text)
+        for leg, entry, exit_price in zip(legs, entries, exits):
+            qty = amount * lev / entry
+            order = {"code": code, "name": name, "dir": leg["dir"], "lev": lev, "qty": qty, "price": entry, "rule": {}}
+            problem = inv.apply_margin_open(d, key, today.year, today.month, order, now_text)
 
-        if problem:
-            return problem
+            if problem:
+                state["problem"] = problem
 
-        row = d["invest"][key]["margin"][-1]
+                return None
 
-        return mg.close_position(d, key, row["id"], exit_price, "드래그", 100, now_text)
+            row = d["invest"][key]["margin"][-1]
+            problem = mg.close_position(d, key, row["id"], exit_price, "드래그", 100, now_text)
+
+            if problem:
+                state["problem"] = problem
+
+                return None
+
+            state["pnl"] += mg.pnl_of({"entry": entry, "qty": qty, "dir": leg["dir"], "margin": amount}, exit_price)
+            state["done"] += 1
+
+        return None
 
     try:
-        problem = store.update(mutate)
+        store.update(mutate)
     except Exception as error:
-        problem = f"저장 실패: {str(error)[:100]}"
+        return {**base, "text": f"저장 실패: {str(error)[:100]}", "tone": "lose"}
 
-    if problem:
-        return {**base, "text": problem[:60], "tone": "lose"}
+    if not state["done"]:
+        return {**base, "text": state["problem"][:60] or "거래하지 못했어요", "tone": "lose"}
 
-    pnl = mg.pnl_of({"entry": entry, "qty": qty, "dir": direction, "margin": amount}, exit_price)
-    side = "롱" if direction == "long" else "숏"
+    pnl = state["pnl"]
+    last_dir = legs[state["done"] - 1]["dir"]
+    side = "롱" if last_dir == "long" else "숏"
+    text = f"{'방향 전환 ' + str(state['done']) + '회 · ' if state['done'] > 1 else ''}{side} {lev}배 청산 {wallet.short_won(pnl, sign=True)}"
+    tone = "win" if pnl >= 0 else "lose"
 
-    return {**base, "text": f"{side} {lev}배 청산 {wallet.short_won(pnl, sign=True)}", "tone": "win" if pnl >= 0 else "lose", "exit": exit_price, "pnl": pnl}
+    if state["problem"]:
+        text = f"💀 증거금 부족으로 전환 실패 · 여기까지 {wallet.short_won(pnl, sign=True)}"
+        tone = "lose"
+
+    return {**base, "text": text, "tone": tone, "exit": exits[state["done"] - 1], "pnl": pnl}
 
 
 def _roll_candles(candles, price, now_ms):
