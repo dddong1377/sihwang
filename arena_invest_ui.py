@@ -945,13 +945,13 @@ def cached_candles(code):
 
 
 def _live_fragment(func):
-    """2초마다 스스로 다시 그리는 조각 (지원하지 않는 버전이면 일반 함수)."""
+    """1초마다 스스로 다시 그리는 조각 (지원하지 않는 버전이면 일반 함수)."""
 
     maker = getattr(st, "fragment", None)
 
     if maker:
         try:
-            return maker(run_every=2)(func)
+            return maker(run_every=1)(func)
         except TypeError:
             pass
 
@@ -1048,7 +1048,7 @@ def _roll_candles(candles, price, now_ms):
 
 @_live_fragment
 def drag_live(nick, code, name, today):
-    """실시간 캔들 차트 + 드래그 트레이딩. 켜져 있을 때만 2초마다 시세를 받아요."""
+    """실시간 캔들 차트 + 드래그 트레이딩. 켜져 있을 때만 1초마다 시세를 받아요."""
 
     try:
         from arena_drag import drag_chart
@@ -1075,7 +1075,7 @@ def drag_live(nick, code, name, today):
 
         if on:
             ticks.append([now_ms, fresh["price"]])
-            del ticks[:-300]
+            del ticks[:-900]
 
         _roll_candles(candles, fresh["price"], now_ms)
 
@@ -1110,7 +1110,7 @@ def render_drag(nick, today, code, name, free):
     c1, c2 = st.columns(2)
     c1.slider("레버리지(배)", 1, mg.MAX_LEV, 5, key="iv_dr_lev")
     c2.number_input("증거금(원)", min_value=10_000.0, max_value=float(max(free, 10_000.0)), value=float(min(1_000_000, max(free, 10_000))), step=100_000.0, key="iv_dr_amt")
-    on = st.toggle("실시간 차트 켜기 (2초마다 시세 갱신)", key="iv_dr_on")
+    on = st.toggle("실시간 차트 켜기 (1초마다 시세 갱신)", key="iv_dr_on")
 
     if free < 10_000:
         st.warning("투자 가능 금액이 부족해요. (예치금 500만원은 남겨야 해요)")
@@ -1120,7 +1120,7 @@ def render_drag(nick, today, code, name, free):
     if not on:
         st.caption("위 스위치를 켜면 차트가 움직이고 드래그할 수 있어요. 다른 화면을 볼 때는 꺼 두면 시세 조회를 아껴요.")
 
-    st.caption("코인은 업비트 원화 시세(약 2초 간격)를 써서 가장 잘 움직여요. 지수는 야후 시세라 지연되거나 장이 닫혀 있으면 거의 안 움직여요.")
+    st.caption("코인은 업비트 원화 시세(약 1초 간격)를 써서 가장 잘 움직여요. 지수는 야후 시세라 지연되거나 장이 닫혀 있으면 거의 안 움직여요.")
 
 
 def render_index(data, nick, today, summary):
