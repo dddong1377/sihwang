@@ -39,13 +39,13 @@ function curPnl(){if(!hold||!hold.dir)return 0;const l=lastPrice();if(!l)return 
 function ema(arr,n){const k=2/(n+1);let e=null;return arr.map(c=>e=(e===null?c:c*k+e*(1-k)))}
 function draw(){
   cx.clearRect(0,0,W,H);const all=A.candles;
-  if(all.length<3){cx.fillStyle="#6b7f73";cx.font="13px monospace";cx.textAlign="center";cx.fillText("LOADING MARKET DATA…",W/2,H/2);requestAnimationFrame(draw);return}
+  if(all.length<1){cx.fillStyle="#6b7f73";cx.font="13px monospace";cx.textAlign="center";cx.fillText("LOADING MARKET DATA…",W/2,H/2);requestAnimationFrame(draw);return}
   const bookW=(A.book&&W>520)?150:0,padL=8,axis=88,padT=88,padB=40,volH=58,cw=W-bookW-padL-axis,chartB=H-padB-volH;
   const nVis=W>520?72:44,cs=all.slice(-nVis),n=cs.length;
   let lo=Infinity,hi=-Infinity,vmax=1;for(const c of cs){lo=Math.min(lo,c[3]);hi=Math.max(hi,c[2]);vmax=Math.max(vmax,c[5]||0)}
   const lp=lastPrice();if(lp){lo=Math.min(lo,lp);hi=Math.max(hi,lp)}if(hold){lo=Math.min(lo,hold.p0);hi=Math.max(hi,hold.p0)}
   const span=(hi-lo)||Math.max(hi*.001,1e-9);lo-=span*.1;hi+=span*.1;if(!view)view={lo,hi};view.lo+=(lo-view.lo)*.2;view.hi+=(hi-view.hi)*.2;
-  const slot=cw/n,bw=Math.max(2,slot*.66),X=i=>padL+slot*(i+.5),Y=p=>padT+(1-(p-view.lo)/(view.hi-view.lo))*(chartB-padT);
+  const slot=cw/Math.max(n,24),bw=Math.max(2,slot*.66),X=i=>padL+slot*(i+.5),Y=p=>padT+(1-(p-view.lo)/(view.hi-view.lo))*(chartB-padT);
   // grid + axis
   cx.font="10.5px monospace";cx.textAlign="left";
   for(let g=0;g<=5;g++){const p=view.lo+(view.hi-view.lo)*g/5,y=Y(p);cx.strokeStyle="rgba(120,200,160,.07)";cx.lineWidth=1;cx.beginPath();cx.moveTo(padL,y);cx.lineTo(padL+cw,y);cx.stroke();cx.fillStyle="#6b8277";cx.fillText(fmt(p),padL+cw+6,y+3)}
