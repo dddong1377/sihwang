@@ -486,7 +486,7 @@ def _detail(data, nick, today, code, name, summary):
         f'<div class="ar-iv"><div class="nm">{ui.esc(name)} <span class="cd">{code}</span></div>'
         f'<div class="px {tone}">{_px(q["price"])}<span class="chg">{q["change"]:+,.0f} ({q["pct"]:+.2f}%)</span></div>'
         f'<div class="cd">{state} · {ui.esc(q["time"])}'
-        + (f' · ${q["usd"]:,.2f} × 환율 {q["fx"]:,.0f}원 (해외 주식은 원화로 환산해 거래해요)' if q.get("usd") else "")
+        + (f' · ${q["usd"]:,.2f} × 환율 {q["fx"]:,.0f}원 · 출처 {q.get("source", "")} · 원화로 환산해 거래해요' if q.get("usd") else "")
         + '</div></div>'
     )
 
