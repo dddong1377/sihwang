@@ -39,6 +39,24 @@ CSS = """
 .ar-ixc .c{font-size:13px;font-weight:800}.ar-ixc .c.ar-up{color:#ff6b6b}.ar-ixc .c.ar-dn{color:#6ea8ff}.ar-ixc .g{font-size:11px;color:#b4b4bd;margin-top:2px}
 @media (max-width:560px){.ar-ixg{grid-template-columns:repeat(2,minmax(0,1fr))}}
 """
+
+HUD_CSS = """
+.hud-top{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap;padding:10px 14px;margin:6px 0 10px;border:1px solid #16301f;border-radius:12px;background:radial-gradient(600px 160px at 0 0,rgba(46,230,160,.12),transparent 60%),#06090c;font-family:"JetBrains Mono","SF Mono",Consolas,monospace;box-shadow:0 0 22px -12px #2ee6a0}
+.hud-top .t{font-size:10.5px;letter-spacing:.2em;color:#79917f;font-weight:700}.hud-top .t b{color:#2ee6a0}
+.hud-top .big{font-size:34px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;color:#e4efe8}
+.hud-top .big.ar-up{color:#ff5d73;text-shadow:0 0 16px rgba(255,93,115,.55)}.hud-top .big.ar-dn{color:#5aa2ff;text-shadow:0 0 16px rgba(90,162,255,.55)}
+.hud-top .kv{display:flex;gap:16px;flex-wrap:wrap}.hud-top .kv div{font-size:10px;color:#79917f;letter-spacing:.12em}.hud-top .kv b{display:block;font-size:15px;color:#d6e6dc;letter-spacing:0;font-variant-numeric:tabular-nums}
+.hud-pos{margin:6px 0 12px;padding:10px 12px;border:1px solid #16301f;border-radius:12px;background:#06090c;font-family:"JetBrains Mono",Consolas,monospace}
+.hud-pos .h{font-size:10.5px;letter-spacing:.18em;color:#79917f;font-weight:700;margin-bottom:6px}
+.hud-pos .r{display:grid;grid-template-columns:112px 1fr 64px;gap:8px;align-items:center;padding:4px 0;font-size:11.5px;color:#cfe0d5}
+.hud-pos .bar{position:relative;height:14px;background:#0e1713;border-radius:3px;overflow:hidden}
+.hud-pos .bar i{position:absolute;top:0;bottom:0}.hud-pos .bar u{position:absolute;top:-2px;bottom:-2px;width:2px;background:#fff;box-shadow:0 0 6px #fff}
+.hud-pos .r>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hud-pos .l{color:#2ee6a0}.hud-pos .s{color:#ff5d73}.hud-pos .v{text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
+.ar-ixc{font-family:"JetBrains Mono",Consolas,monospace;background:#06090c !important;border-radius:8px !important}
+.ar-ixc .p{font-size:17px}
+@media (max-width:560px){.hud-top .big{font-size:28px}.hud-pos .r{grid-template-columns:70px 1fr 64px}}
+"""
+CSS = CSS + HUD_CSS
 CSS = CSS + getattr(ui, "CONTRAST_CSS", "")
 
 
@@ -882,13 +900,48 @@ def _index_cards(codes):
     return '<div class="ar-ixg">' + "".join(cards) + "</div>"
 
 
+def hud_top(summary, today):
+    tone = _tone(summary["equity"] - wallet.START)
+
+    return (
+        f'<div class="hud-top"><div><div class="t"><b>●</b> LIVE · {today.month}월 시즌 총 자산</div><div class="big {tone}">{wallet.won(summary["equity"])}</div></div>'
+        f'<div class="kv"><div>수익률<b>{summary["ret"]:+.2f}%</b></div><div>투자 가능<b>{wallet.short_won(summary["free"])}</b></div>'
+        f'<div>평가손익<b>{wallet.short_won(summary["unrealized"], sign=True)}</b></div><div>실현손익<b>{wallet.short_won(summary["realized"], sign=True)}</b></div></div></div>'
+    )
+
+
+def hud_positions(data, key, month, prices):
+    """열려 있는 롱·숏을 청산가 ─ 진입가 ─ 현재가 막대로 보여줘요."""
+
+    rows = []
+
+    for p in mg.open_of(data, key, month)[:8]:
+        v = mg.view(p, prices.get(p["code"]))
+        lo, hi = sorted((v["liq"], p["entry"] * (2 - v["liq"] / p["entry"])))
+        span = (hi - lo) or 1.0
+        pos = min(max((v["price"] - lo) / span, 0), 1) * 100
+        mid = (p["entry"] - lo) / span * 100
+        left, width = (mid, pos - mid) if pos >= mid else (pos, mid - pos)
+        win = v["pnl"] >= 0
+        rows.append(
+            f'<div class="r"><span class="{"l" if p["dir"] == "long" else "s"}">{"L" if p["dir"] == "long" else "S"} {p["lev"]}x {ui.esc(str(p.get("name", ""))[:6])}</span>'
+            f'<div class="bar"><i style="left:{left:.1f}%;width:{max(width, .8):.1f}%;background:{"#2ee6a0" if win else "#ff5d73"}"></i><u style="left:{pos:.1f}%"></u></div>'
+            f'<span class="v" style="color:{"#2ee6a0" if win else "#ff5d73"}">{v["roe"]:+.1f}%</span></div>'
+        )
+
+    if not rows:
+        return ""
+
+    return '<div class="hud-pos"><div class="h">POSITIONS · 청산가 ◂ 진입 ▸ 현재가</div>' + "".join(rows) + "</div>"
+
+
 def _set_margin(percent):
     st.session_state["iv_ix_amt"] = float(st.session_state.get("iv_ix_free", 0.0)) * percent / 100
 
 
 @st.cache_data(ttl=60, show_spinner=False)
-def cached_intraday(code):
-    return glb.intraday(code)
+def cached_candles(code):
+    return glb.intraday_candles(code)
 
 
 def _live_fragment(func):
@@ -948,12 +1001,26 @@ def _drag_trade(nick, code, name, ev, ticks, lev, amount, today):
     pnl = mg.pnl_of({"entry": entry, "qty": qty, "dir": direction, "margin": amount}, exit_price)
     side = "롱" if direction == "long" else "숏"
 
-    return {**base, "text": f"{side} {lev}배 청산 {wallet.short_won(pnl, sign=True)}", "tone": "win" if pnl >= 0 else "lose"}
+    return {**base, "text": f"{side} {lev}배 청산 {wallet.short_won(pnl, sign=True)}", "tone": "win" if pnl >= 0 else "lose", "exit": exit_price, "pnl": pnl}
+
+
+def _roll_candles(candles, price, now_ms):
+    """현재가로 1분봉을 갱신해요 (같은 분이면 고·저·종가 갱신, 새 분이면 새 봉)."""
+
+    minute = now_ms // 60000 * 60000
+
+    if candles and candles[-1][0] == minute:
+        c = candles[-1]
+        c[2], c[3], c[4] = max(c[2], price), min(c[3], price), price
+    else:
+        prev = candles[-1][4] if candles else price
+        candles.append([minute, prev, max(prev, price), min(prev, price), price, 0.0])
+        del candles[:-120]
 
 
 @_live_fragment
 def drag_live(nick, code, name, today):
-    """실시간 차트 + 드래그 트레이딩. 켜져 있을 때만 2초마다 시세를 받아요."""
+    """실시간 캔들 차트 + 드래그 트레이딩. 켜져 있을 때만 2초마다 시세를 받아요."""
 
     try:
         from arena_drag import drag_chart
@@ -963,29 +1030,46 @@ def drag_live(nick, code, name, today):
         return
 
     state = st.session_state
-    tick_key = f"iv_tk_{code}"
+    tick_key, can_key, mark_key = f"iv_tk_{code}", f"iv_cd_{code}", f"iv_mk_{code}"
     on = bool(state.get("iv_dr_on"))
 
-    if tick_key not in state:
-        state[tick_key] = [[t, p] for t, p in cached_intraday(code)]
+    if can_key not in state:
+        state[can_key] = [list(c) for c in cached_candles(code)]
+        state[tick_key] = []
 
-    ticks = state[tick_key]
+    candles, ticks = state[can_key], state[tick_key]
+    book, chg, src = None, None, ""
 
     if on:
         fresh = inv.quote(code)
 
         if fresh:
-            ticks.append([int(time.time() * 1000), fresh["price"]])
+            now_ms = int(time.time() * 1000)
+            ticks.append([now_ms, fresh["price"]])
             del ticks[:-300]
+            _roll_candles(candles, fresh["price"], now_ms)
+            chg, src = fresh.get("pct"), fresh.get("source", "")
 
+        book = glb.coin_orderbook(code)
+
+    last = ticks[-1] if ticks else ([candles[-1][0], candles[-1][4]] if candles else None)
     lev = int(state.get("iv_dr_lev") or 5)
     amount = float(state.get("iv_dr_amt") or 1_000_000)
-    ev = drag_chart(ticks, lev, amount, ix.NAMES.get(code, code), f"{lev}배 · 증거금 {wallet.short_won(amount)}", state.get(f"iv_dr_res_{code}"), enabled=on, key=f"iv_drag_{code}")
+    ev = drag_chart(
+        candles, last, lev, amount, ix.NAMES.get(code, code), f"{lev}배 · 증거금 {wallet.short_won(amount)}", book=book, stats={"chg": chg, "src": src},
+        marks=state.get(mark_key, []), result=state.get(f"iv_dr_res_{code}"), enabled=on, key=f"iv_drag_{code}",
+    )
     done = state.setdefault("iv_dr_done", set())
 
     if on and ev and ev.get("id") and ev["id"] not in done:
         done.add(ev["id"])
-        state[f"iv_dr_res_{code}"] = _drag_trade(nick, code, name, ev, ticks, lev, amount, today)
+        res = _drag_trade(nick, code, name, ev, ticks, lev, amount, today)
+        state[f"iv_dr_res_{code}"] = res
+
+        if res.get("exit") is not None:
+            state.setdefault(mark_key, []).append({"t": int(time.time() * 1000), "dir": ev.get("dir"), "lev": lev, "exit": res["exit"], "pnl": res["pnl"]})
+            del state[mark_key][:-6]
+
         cached_quote.clear()
         st.rerun()
 
@@ -1190,11 +1274,8 @@ def render_invest(data, nick, today):
     render_alerts(nick, data, summary, today)
 
     md(ui.frag(ui.section("주식 투자", "📈")))
-    md(
-        f'<div class="ar-wal"><div class="k">{today.month}월 시즌 총 자산 (현금 + 주식)</div>'
-        f'<div class="v {_tone(summary["equity"] - wallet.START)}">{wallet.won(summary["equity"])}</div>'
-        f'<div class="s">총 수익률 {summary["ret"]:+.2f}% · 시작 {wallet.short_won(wallet.START)}</div></div>'
-    )
+    md(hud_top(summary, today))
+    md(hud_positions(data, key, inv.month_text(today.year, today.month), prices))
     md(ui.frag(ui.stat_cards([
         {"k": "현금", "v": wallet.short_won(summary["cash"]), "s": f"예치금 {wallet.short_won(inv.RESERVE)}은 항상 남겨요"},
         {"k": "투자 가능", "v": wallet.short_won(summary["free"]), "s": "현금 − 예치금"},

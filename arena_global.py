@@ -287,3 +287,50 @@ def intraday(code):
         return pts[-120:]
     except Exception:
         return []
+
+
+def intraday_candles(code):
+    """실시간 차트 첫 화면용 1분봉 [[ms, 시, 고, 저, 종, 거래량], ...] (오래된 순). 못 받으면 []."""
+
+    import arena_index as ix
+
+    try:
+        if ix.is_coin(code):
+            rows = _upbit("candles/minutes/1", {"market": ix.symbol_of(code), "count": 80}) or []
+            out = [[int(r["timestamp"]) // 60000 * 60000, float(r["opening_price"]), float(r["high_price"]), float(r["low_price"]), float(r["trade_price"]), float(r.get("candle_acc_trade_volume") or 0)] for r in rows]
+
+            return sorted(out)
+
+        r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{ix.symbol_of(code)}", params={"range": "1d", "interval": "1m"}, headers=_HEAD, timeout=7)
+        res = r.json()["chart"]["result"][0]
+        q = res["indicators"]["quote"][0]
+        out = []
+
+        for i, ts in enumerate(res.get("timestamp") or []):
+            o, h, lo, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
+
+            if None in (o, h, lo, c):
+                continue
+
+            out.append([int(ts) * 1000, float(o), float(h), float(lo), float(c), float((q.get("volume") or [0] * (i + 1))[i] or 0)])
+
+        return out[-80:]
+    except Exception:
+        return []
+
+
+def coin_orderbook(code):
+    """업비트 호가 {asks:[[가격,수량]..가까운 순], bids:[..]}. 코인이 아니거나 실패하면 None."""
+
+    import arena_index as ix
+
+    try:
+        if not ix.is_coin(code):
+            return None
+
+        rows = _upbit("orderbook", {"markets": ix.symbol_of(code)})
+        units = rows[0]["orderbook_units"]
+
+        return {"asks": [[float(u["ask_price"]), float(u["ask_size"])] for u in units[:8]], "bids": [[float(u["bid_price"]), float(u["bid_size"])] for u in units[:8]]}
+    except Exception:
+        return None

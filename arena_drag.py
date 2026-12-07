@@ -12,7 +12,8 @@ _DIR = Path(__file__).parent / "arena_drag_chart"
 _component = components.declare_component("arena_drag_chart", path=str(_DIR))
 
 
-def drag_chart(ticks, lev, margin, name, sub="", result=None, enabled=True, key=None):
-    """ticks: [[ms, 가격], ...] 오래된 순. 반환: 마지막으로 보낸 드래그 결과 dict 또는 None (같은 값이 다시 올 수 있으니 id 로 중복을 거르세요)."""
+def drag_chart(candles, last, lev, margin, name, sub="", book=None, stats=None, marks=None, result=None, enabled=True, height=440, key=None):
+    """candles: [[ms,시,고,저,종,거래량]..], last: [ms, 가격], book: {asks,bids}|None, marks: 내 청산 기록.
+    반환: 마지막으로 보낸 드래그 결과 dict 또는 None (같은 값이 다시 올 수 있으니 id 로 중복을 거르세요)."""
 
-    return _component(ticks=ticks, lev=lev, margin=margin, name=name, sub=sub, result=result, enabled=enabled, key=key, default=None)
+    return _component(candles=candles, last=last, lev=lev, margin=margin, name=name, sub=sub, book=book, stats=stats or {}, marks=marks or [], result=result, enabled=enabled, height=height, key=key, default=None)
