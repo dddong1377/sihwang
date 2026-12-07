@@ -18,11 +18,85 @@ def is_symbol(code):
     return bool(SYMBOL.fullmatch(str(code or "")))
 
 
+_NAVER = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148", "Referer": "https://m.stock.naver.com/"}
+_EXCH = {}
+
+
+def _num(v):
+    try:
+        return float(str(v).replace(",", "").replace("+", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _naver_fx():
+    for url in ("https://api.stock.naver.com/marketindex/exchange/FX_USDKRW", "https://m.stock.naver.com/front-api/marketIndex/productDetail?category=exchange&reutersCode=FX_USDKRW"):
+        try:
+            r = requests.get(url, headers=_NAVER, timeout=5)
+            body = r.json()
+            body = body.get("result", body) if isinstance(body, dict) else {}
+            value = _num(body.get("closePrice") or body.get("calcPrice") or (body.get("exchangeInfo") or {}).get("closePrice"))
+
+            if value and 500 < value < 5000:
+                return value
+        except Exception:
+            continue
+
+    return None
+
+
+def _naver_quote(symbol, rate):
+    """네이버 해외주식 시세(시간외 가격 포함). 못 구하면 None → 야후로 대체."""
+
+    names = [_EXCH[symbol]] if symbol in _EXCH else [symbol + ".O", symbol + ".K", symbol + ".A", symbol]
+
+    for rc in names:
+        try:
+            r = requests.get(f"https://api.stock.naver.com/stock/{rc}/basic", headers=_NAVER, timeout=5)
+
+            if not r.ok:
+                continue
+
+            info = r.json()
+            usd = _num(info.get("closePrice"))
+
+            if not usd or str(((info.get("currencyType") or {}).get("code")) or "USD").upper() != "USD":
+                continue
+
+            _EXCH[symbol] = rc
+            over = info.get("overMarketPriceInfo") or {}
+            over_price = _num(over.get("overPrice"))
+            use_over = bool(over_price) and str(over.get("overMarketStatus") or "").upper() == "OPEN"
+            price_usd = over_price if use_over else usd
+            pct = _num(info.get("fluctuationsRatio")) or 0.0
+            change = _num(info.get("compareToPreviousClosePrice")) or 0.0
+
+            if str(((info.get("compareToPreviousPrice") or {}).get("name")) or "").upper() in ("FALLING", "LOWER_LIMIT"):
+                pct, change = -abs(pct), -abs(change)
+
+            return {
+                "name": str(info.get("stockName") or symbol), "price": price_usd * rate, "usd": price_usd, "fx": rate, "change": change * rate, "pct": pct,
+                "status": "OPEN" if use_over or str(info.get("marketStatus") or "").upper() == "OPEN" else "CLOSE",
+                "time": str(info.get("localTradedAt") or "")[:16].replace("T", " "), "global": True, "source": "네이버" + (" (시간외)" if use_over else ""),
+            }
+        except Exception:
+            continue
+
+    return None
+
+
 def fx():
-    """달러→원 환율. 10분 캐시. 못 구하면 None."""
+    """달러→원 환율. 10분 캐시. 네이버 → 야후 순. 못 구하면 None."""
 
     if _FX["v"] and time.time() - _FX["t"] < 600:
         return _FX["v"]
+
+    naver = _naver_fx()
+
+    if naver:
+        _FX["v"], _FX["t"] = naver, time.time()
+
+        return naver
 
     try:
         r = requests.get("https://query1.finance.yahoo.com/v8/finance/chart/KRW=X", params={"range": "5d", "interval": "1d"}, headers=_HEAD, timeout=6)
@@ -46,6 +120,11 @@ def quote(symbol):
     if not rate:
         return None
 
+    found = _naver_quote(symbol, rate)
+
+    if found:
+        return found
+
     try:
         r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}", params={"range": "5d", "interval": "1d"}, headers=_HEAD, timeout=6)
 
@@ -61,7 +140,7 @@ def quote(symbol):
         return {
             "name": str(meta.get("shortName") or meta.get("longName") or symbol), "price": usd * rate, "usd": usd, "fx": rate,
             "change": (usd - prev) * rate, "pct": (usd / prev - 1) * 100 if prev else 0.0, "status": "OPEN" if live else "CLOSE",
-            "time": datetime.datetime.fromtimestamp(stamp).strftime("%Y-%m-%d %H:%M") if stamp else "", "global": True,
+            "time": datetime.datetime.fromtimestamp(stamp).strftime("%Y-%m-%d %H:%M") if stamp else "", "global": True, "source": "야후",
         }
     except Exception:
         return None
