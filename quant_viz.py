@@ -163,6 +163,13 @@ html body .stApp button[data-baseweb="tab"][aria-selected="true"] p{color:#5dffb
 html body .stApp input,html body .stApp textarea{font-size:.95rem!important}
 html body .stApp input::placeholder,html body .stApp textarea::placeholder{color:#7f98b0!important}
 html body .stApp [data-testid="stExpander"] summary p{font-size:.95rem!important;color:#dbe9f8!important}
+html body .stApp [data-baseweb="select"]>div,html body .stApp [data-baseweb="select"] input{background:#0c1219!important;color:#eaf3ff!important;-webkit-text-fill-color:#eaf3ff!important}
+html body .stApp [data-baseweb="select"] *,html body .stApp [data-baseweb="select"] svg{color:#eaf3ff!important;fill:#eaf3ff!important}
+html body .stApp [data-baseweb="input"],html body .stApp [data-baseweb="base-input"],html body .stApp [data-testid="stNumberInputContainer"],html body .stApp textarea{background:#0c1219!important;border-color:#223548!important}
+html body .stApp [data-testid="stNumberInput"] input,html body .stApp [data-testid="stTextInput"] input,html body .stApp textarea{color:#eaf3ff!important;-webkit-text-fill-color:#eaf3ff!important}
+html body .stApp [data-testid="stSlider"] *{color:#dbe9f8!important}
+html body [data-baseweb="popover"] ul,html body [data-baseweb="popover"] li,html body [data-baseweb="menu"]{background:#0f1822!important;color:#eaf3ff!important}
+html body [data-baseweb="popover"] li *{color:#eaf3ff!important}
 .qv-ticker{font-size:13px}.qv-tbl{font-size:13.5px}
 @media (max-width:900px){.qv-r3,.qv-r2{grid-template-columns:minmax(0,1fr)}.qv-big{font-size:50px}.qv-brand{font-size:20px}.qv-hr{gap:12px}}
 </style>

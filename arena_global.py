@@ -186,3 +186,41 @@ def closes(symbol):
         return sorted(rows)
     except Exception:
         return []
+
+
+def index_quote(symbol, name=""):
+    """지수·코인 시세(원 환산 없이 그 자체 값). {name, price, change, pct, status, time, global, idx}"""
+
+    try:
+        r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}", params={"range": "5d", "interval": "1d"}, headers=_HEAD, timeout=6)
+
+        if not r.ok:
+            return None
+
+        meta = r.json()["chart"]["result"][0]["meta"]
+        price = float(meta["regularMarketPrice"])
+        prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or price)
+        stamp = int(meta.get("regularMarketTime") or 0)
+
+        return {
+            "name": name or str(meta.get("shortName") or symbol), "price": price, "change": price - prev, "pct": (price / prev - 1) * 100 if prev else 0.0,
+            "status": "OPEN" if stamp and time.time() - stamp < 20 * 60 else "CLOSE",
+            "time": datetime.datetime.fromtimestamp(stamp).strftime("%Y-%m-%d %H:%M") if stamp else "", "global": True, "idx": True, "source": "야후",
+        }
+    except Exception:
+        return None
+
+
+def index_closes(symbol):
+    """[(날짜, 종가)] 1년, 환산 없이 그대로."""
+
+    try:
+        r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}", params={"range": "1y", "interval": "1d"}, headers=_HEAD, timeout=8)
+        res = r.json()["chart"]["result"][0]
+
+        return sorted(
+            (datetime.date.fromtimestamp(ts), close)
+            for ts, close in zip(res.get("timestamp") or [], res["indicators"]["quote"][0].get("close") or []) if close
+        )
+    except Exception:
+        return []

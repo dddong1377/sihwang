@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 
 import arena_global as glb
+import arena_index as ix
 import arena_margin as mg
 import arena_wallet as wallet
 
@@ -138,15 +139,19 @@ def summary(data, key, year, month, price_of):
 def apply_margin_open(data, key, year, month, order, now_text):
     """롱·숏 진입. 증거금을 내고도 예치금 500만원이 남아야 해요. 문제가 있으면 안내 문구, 없으면 ''."""
 
-    if not (re.fullmatch(r"\d{6}", str(order.get("code") or "")) or glb.is_symbol(str(order.get("code") or ""))):
+    code = str(order.get("code") or "")
+    idx = ix.is_index(code)
+
+    if not (re.fullmatch(r"\d{6}", code) or glb.is_symbol(code) or idx):
         return "종목 코드가 올바르지 않아요."
 
     if not data["users"].get(key):
         return "회원 정보를 찾지 못했습니다."
 
-    price, qty, lev = float(order.get("price") or 0), int(order.get("qty") or 0), int(order.get("lev") or 0)
+    price, lev = float(order.get("price") or 0), int(order.get("lev") or 0)
+    qty = float(order.get("qty") or 0) if idx else int(order.get("qty") or 0)
 
-    if price > 0 and qty >= 1 and lev >= 1:
+    if price > 0 and qty >= (0.000001 if idx else 1) and lev >= 1:
         margin = qty * price / lev
         cash = cash_of(data, key, year, month)
 
@@ -237,7 +242,7 @@ def add_pending(data, key, code, name, side, qty, trigger, price, now_text, mode
     if mode == "pct" and not 1 <= qty <= 100:
         return "비율은 1~100% 사이로 정해 주세요."
 
-    if not (re.fullmatch(r"\d{6}", code) or glb.is_symbol(code)) or side not in ("buy", "sell") or trigger not in ("le", "ge") or qty < 1 or price <= 0:
+    if not (re.fullmatch(r"\d{6}", code) or glb.is_symbol(code) or ix.is_index(code)) or side not in ("buy", "sell") or trigger not in ("le", "ge") or qty < 1 or price <= 0:
         return "예약 내용이 올바르지 않아요."
 
     if not data["users"].get(key):
@@ -389,6 +394,9 @@ def _num(value):
 
 def quote(code):
     """{name, price, change, pct, status, time} 또는 None. 장중엔 현재가, 마감 후엔 종가. 해외 심볼은 원화로 환산."""
+
+    if ix.is_index(code):
+        return glb.index_quote(ix.symbol_of(code), ix.NAMES.get(code, ""))
 
     if glb.is_symbol(code):
         return glb.quote(code)

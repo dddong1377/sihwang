@@ -713,3 +713,28 @@ def bars(items):
 
 def badges(items):
     return f'<div class="ar-badges">{"".join(f"<span class=ar-badge>{esc(t)}</span>" for t in items)}</div>'
+
+
+# 시스템(라이트) 설정에서도 글씨·입력칸이 잘 보이도록 색을 직접 고정합니다 (화면 배경은 항상 어두워요).
+CONTRAST_CSS = _compact("""
+html body .stApp{color-scheme:dark}
+html body .stApp [data-testid="stCaptionContainer"],html body .stApp [data-testid="stCaptionContainer"] *{color:#c9c9d1!important}
+html body .stApp [data-testid="stMarkdownContainer"]>p,html body .stApp [data-testid="stMarkdownContainer"]>ul li,html body .stApp [data-testid="stMarkdownContainer"]>ol li{color:#e8e8ec}
+html body .stApp [data-testid="stWidgetLabel"],html body .stApp [data-testid="stWidgetLabel"] *,html body .stApp label,html body .stApp label p{color:#f0f0f4!important}
+html body .stApp [data-testid="stRadio"] label *,html body .stApp [data-testid="stCheckbox"] label *,html body .stApp [data-testid="stToggle"] label *{color:#f0f0f4!important}
+html body .stApp button[data-baseweb="tab"],html body .stApp button[data-baseweb="tab"] *{color:#d9d9e0!important}
+html body .stApp button[data-baseweb="tab"][aria-selected="true"],html body .stApp button[data-baseweb="tab"][aria-selected="true"] *{color:#ffffff!important}
+html body .stApp [data-baseweb="select"]>div,html body .stApp [data-baseweb="select"] input{background:#17171b!important;color:#f2f2f5!important;-webkit-text-fill-color:#f2f2f5!important}
+html body .stApp [data-baseweb="select"] *,html body .stApp [data-baseweb="select"] svg{color:#f2f2f5!important;fill:#f2f2f5!important}
+html body .stApp [data-baseweb="input"],html body .stApp [data-baseweb="base-input"],html body .stApp [data-testid="stNumberInputContainer"],html body .stApp textarea{background:#17171b!important;color:#f2f2f5!important;border-color:#33333b!important}
+html body .stApp [data-testid="stNumberInput"] input,html body .stApp [data-testid="stTextInput"] input,html body .stApp textarea{color:#f2f2f5!important;-webkit-text-fill-color:#f2f2f5!important}
+html body .stApp [data-testid="stNumberInput"] button{background:#222228!important;color:#f2f2f5!important}
+html body .stApp [data-testid="stSlider"] *{color:#e8e8ec!important}
+html body .stApp [data-testid="stSlider"] [data-testid="stTickBarMin"],html body .stApp [data-testid="stSlider"] [data-testid="stTickBarMax"]{color:#b9b9c2!important}
+html body .stApp [data-testid="stExpander"] summary,html body .stApp [data-testid="stExpander"] summary *{color:#f0f0f4!important}
+html body .stApp [data-testid="stExpander"] details{background:#111114!important;border-color:#2a2a2f!important}
+html body [data-baseweb="popover"] ul,html body [data-baseweb="popover"] li,html body [data-baseweb="menu"]{background:#1a1a1f!important;color:#f2f2f5!important}
+html body [data-baseweb="popover"] li *{color:#f2f2f5!important}
+html body [data-baseweb="popover"] li:hover{background:#2a2a31!important}
+""")
+CSS = CSS + CONTRAST_CSS

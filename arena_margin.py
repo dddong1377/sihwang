@@ -65,9 +65,11 @@ def open_position(data, key, month, order, now_text):
     """order: {code,name,dir,lev,qty,price, rule?, usd?, fx?}. 현금 확인은 arena_invest.apply_margin_open 에서 해요. 문제가 있으면 문구."""
 
     code, direction = str(order.get("code") or ""), order.get("dir")
-    lev, qty, price = int(order.get("lev") or 0), int(order.get("qty") or 0), float(order.get("price") or 0)
+    idx = code.startswith("IX:")   # 지수·코인은 소수 수량(금액 기준)
+    lev, price = int(order.get("lev") or 0), float(order.get("price") or 0)
+    qty = float(order.get("qty") or 0) if idx else int(order.get("qty") or 0)
 
-    if not code or direction not in ("long", "short") or not 1 <= lev <= MAX_LEV or qty < 1 or price <= 0:
+    if not code or direction not in ("long", "short") or not 1 <= lev <= MAX_LEV or qty < (0.000001 if idx else 1) or price <= 0:
         return "주문 내용이 올바르지 않아요."
 
     rows = data.setdefault("invest", {}).setdefault(key, {}).setdefault("margin", [])
@@ -80,6 +82,9 @@ def open_position(data, key, month, order, now_text):
 
     row = {"id": uuid.uuid4().hex[:8], "month": month, "code": code, "name": str(order.get("name") or code)[:30], "dir": direction, "lev": lev,
            "qty": qty, "entry": price, "margin": qty * price / lev, "at": now_text, "state": "open"}
+
+    if idx:
+        row["idx"] = True
 
     if order.get("usd"):
         row["usd"], row["fx"] = round(float(order["usd"]), 4), round(float(order.get("fx") or 0), 2)
@@ -127,7 +132,10 @@ def close_position(data, key, pid, price, reason, pct=100, now_text=""):
     if not pos or not price or price <= 0:
         return "청산할 포지션을 찾지 못했어요."
 
-    qty = pos["qty"] if pct >= 100 else max(1, pos["qty"] * int(pct) // 100)
+    if pos.get("idx"):
+        qty = pos["qty"] if pct >= 100 else pos["qty"] * pct / 100
+    else:
+        qty = pos["qty"] if pct >= 100 else max(1, pos["qty"] * int(pct) // 100)
 
     if qty >= pos["qty"]:
         pos.update({"state": "closed", "exit": price, "closed_at": now_text, "pnl": pnl_of(pos, price), "reason": reason})
@@ -170,7 +178,7 @@ def breaches(views):
             continue
 
         pct = int(v.get(kind + "_sell") or 100)
-        qty = v["qty"] if pct >= 100 else max(1, v["qty"] * pct // 100)
+        qty = v["qty"] if pct >= 100 else (v["qty"] * pct / 100 if v.get("idx") else max(1, v["qty"] * pct // 100))
         out.append({"id": v["id"], "name": v["name"], "kind": kind, "roe": v["roe"], "qty": qty, "auto": bool(v.get("auto")), "sell_pct": pct,
                     "partial": pct < 100 and qty < v["qty"], "view": v})
 

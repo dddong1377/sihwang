@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 import arena_global as glb
+import arena_index as ix
 import arena_invest as inv
 import arena_margin as mg
 import arena_store as store
@@ -30,11 +31,24 @@ CSS = """
 .iv-wbar{height:7px;border-radius:5px;background:rgba(255,255,255,.10);overflow:hidden;margin-top:4px}
 .iv-wbar i{display:block;height:100%;background:#ffb454}
 @media (max-width:560px){.ar-rt{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ar-ixg{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:6px 0 12px}
+.ar-ixc{background:linear-gradient(155deg,#1a1a20,#121216);border:1px solid #2d2d36;border-radius:12px;padding:10px 12px}
+.ar-ixc.ar-up{border-color:#5a2a2a;box-shadow:0 0 14px -8px #ff6b6b}.ar-ixc.ar-dn{border-color:#26385a;box-shadow:0 0 14px -8px #6ea8ff}
+.ar-ixc .n{font-size:13px;font-weight:800;color:#f2f2f2}.ar-ixc .p{font-size:18px;font-weight:900;color:#fff;margin-top:2px;font-variant-numeric:tabular-nums}
+.ar-ixc .c{font-size:13px;font-weight:800}.ar-ixc .c.ar-up{color:#ff6b6b}.ar-ixc .c.ar-dn{color:#6ea8ff}.ar-ixc .g{font-size:11px;color:#b4b4bd;margin-top:2px}
+@media (max-width:560px){.ar-ixg{grid-template-columns:repeat(2,minmax(0,1fr))}}
 """
+CSS = CSS + getattr(ui, "CONTRAST_CSS", "")
 
 
 def md(text):
     st.markdown(text, unsafe_allow_html=True)
+
+
+def _fp(v, x):
+    """포지션 가격 표시: 지수·코인은 소수점 값, 주식은 원."""
+
+    return f"{x:,.2f}" if v.get("idx") else _px(x)
 
 
 def _tone(value):
@@ -73,6 +87,9 @@ def cached_closes(code):
     """[(날짜, 종가)] 1년. 못 받으면 []."""
 
     try:
+        if ix.is_index(code):
+            return glb.index_closes(ix.symbol_of(code))
+
         if glb.is_symbol(code):
             return glb.closes(code)
 
@@ -348,9 +365,13 @@ def check_pending(nick, data, today, summary=None):
         elif kind == "margin_open":
             lev = int(row.get("lev") or 1)
             free = (summary or {}).get("free", 0)
-            qty = int(free * row["qty"] / 100 * lev // q["price"]) if row.get("mode") == "pct" else int(row["qty"])
+            if row.get("idx"):
+                margin_amount = free * row["qty"] / 100 if row.get("mode") == "pct" else float(row["qty"])
+                qty = margin_amount * lev / q["price"] if q["price"] else 0
+            else:
+                qty = int(free * row["qty"] / 100 * lev // q["price"]) if row.get("mode") == "pct" else int(row["qty"])
             problem = (_margin_open(nick, row["code"], row["name"], qty, lev, row.get("dir", "long"), today, row.get("rule"))
-                       if qty >= 1 else "수량이 0주라 진입하지 못했어요.")
+                       if qty > 0 and (row.get("idx") or qty >= 1) else "수량이 0이라 진입하지 못했어요.")
         else:
             qty = inv.pending_qty(row, q["price"], (summary or {}).get("free", 0), held["qty"] if held else 0)
             problem = _order(nick, row["side"], row["code"], row["name"], qty, today, note=label[:6]) if qty >= 1 else "수량이 0주라 체결하지 못했어요."
@@ -436,7 +457,7 @@ def _size_text(r):
         return f"포지션의 {r['qty']}% 청산"
 
     if r.get("kind") == "margin_open":
-        base = f"투자 가능 금액의 {r['qty']}%를 증거금으로" if r.get("mode") == "pct" else f"{r['qty']:,}주"
+        base = f"투자 가능 금액의 {r['qty']}%를 증거금으로" if r.get("mode") == "pct" else (f"증거금 {wallet.won(r['qty'])}" if r.get("idx") else f"{r['qty']:,}주")
 
         return f"{base} ({r.get('lev', 1)}배)"
 
@@ -747,10 +768,10 @@ def margin_panel(nick, data, summary, today):
         long_ = v["dir"] == "long"
         tone = _tone(v["pnl"])
         md(
-            f'<div class="ar-iv"><div class="nm">{"📈 롱" if long_ else "📉 숏"} {v["lev"]}배 · {ui.esc(v["name"])} <span class="cd">{v["code"]} · {v["qty"]:,}주</span></div>'
+            f'<div class="ar-iv"><div class="nm">{"📈 롱" if long_ else "📉 숏"} {v["lev"]}배 · {ui.esc(v["name"])} <span class="cd">{(v["code"][3:] + " · 포지션 " + wallet.short_won(v["margin"] * v["lev"])) if v.get("idx") else v["code"] + " · " + format(v["qty"], ",") + "주"}</span></div>'
             f'<div class="px {tone}">{wallet.short_won(v["pnl"], sign=True)}<span class="chg">증거금 대비 {v["roe"]:+.1f}%</span></div>'
-            f'<div class="cd">진입 {_px(v["entry"])} → 현재 {_px(v["price"])} ({v["move"]:+.2f}%) · 증거금 {wallet.short_won(v["margin"])} · '
-            f'청산가 {_px(v["liq"])}</div>'
+            f'<div class="cd">진입 {_fp(v, v["entry"])} → 현재 {_fp(v, v["price"])} ({v["move"]:+.2f}%) · 증거금 {wallet.short_won(v["margin"])} · '
+            f'청산가 {_fp(v, v["liq"])}</div>'
             + (f'<div class="cd">규칙: {_mrule_text(v)}</div>' if (v.get("stop") or v.get("take")) else "")
             + "</div>"
         )
@@ -760,10 +781,10 @@ def margin_panel(nick, data, summary, today):
         if c1.button("전량 청산", key=f"iv_mcl_{pid}", use_container_width=True):
             _after(_margin_close(nick, pid, v["code"], 100, "수동"), f"{v['name']} 청산")
 
-        if c2.button("50% 청산", key=f"iv_mcl5_{pid}", use_container_width=True, disabled=v["qty"] < 2):
+        if c2.button("50% 청산", key=f"iv_mcl5_{pid}", use_container_width=True, disabled=(v["qty"] < 2 and not v.get("idx"))):
             _after(_margin_close(nick, pid, v["code"], 50, "수동"), f"{v['name']} 50% 청산")
 
-        if c3.button("25% 청산", key=f"iv_mcl2_{pid}", use_container_width=True, disabled=v["qty"] < 4):
+        if c3.button("25% 청산", key=f"iv_mcl2_{pid}", use_container_width=True, disabled=(v["qty"] < 4 and not v.get("idx"))):
             _after(_margin_close(nick, pid, v["code"], 25, "수동"), f"{v['name']} 25% 청산")
 
         with st.expander(f"규칙 · 청산 예약 — {v['name']}"):
@@ -779,7 +800,7 @@ def margin_panel(nick, data, summary, today):
             st.markdown("**가격으로 청산 예약**")
             r1, r2, r3 = st.columns(3)
             trig = r1.selectbox("조건", ["이 가격 이하", "이 가격 이상"], key=f"iv_mcrt_{pid}")
-            target = r2.number_input("가격(원)", min_value=1.0, value=float(v["price"]), step=100.0, key=f"iv_mcrp_{pid}")
+            target = r2.number_input("가격" if v.get("idx") else "가격(원)", min_value=0.0001, value=float(v["price"]), step=1.0 if v.get("idx") else 100.0, key=f"iv_mcrp_{pid}")
             share = r3.slider("청산 비율(%)", 10, 100, 100, 10, key=f"iv_mcrs_{pid}")
 
             if st.button("청산 예약 걸기", key=f"iv_mcrg_{pid}", use_container_width=True):
@@ -797,8 +818,8 @@ def margin_panel(nick, data, summary, today):
 
     if closed:
         table = [
-            [str(r.get("closed_at", ""))[5:16].replace("T", " "), r["name"], ("롱 " if r["dir"] == "long" else "숏 ") + f"{r['lev']}배", f"{r['qty']:,}주",
-             f"{_px(r['entry'])} → {_px(r['exit'])}", f"{wallet.short_won(r['pnl'], sign=True)} ({r['reason']})"]
+            [str(r.get("closed_at", ""))[5:16].replace("T", " "), r["name"], ("롱 " if r["dir"] == "long" else "숏 ") + f"{r['lev']}배", (wallet.short_won(r["margin"] * r["lev"]) if r.get("idx") else f"{r['qty']:,}주"),
+             f"{_fp(r, r['entry'])} → {_fp(r, r['exit'])}", f"{wallet.short_won(r['pnl'], sign=True)} ({r['reason']})"]
             for r in closed
         ]
         md(ui.frag(ui.data_table(
@@ -817,6 +838,131 @@ def _mrule_text(v):
         bits.append(f"익절 {v['take']:+.0f}% → {int(v.get('take_sell') or 100)}% 청산")
 
     return " · ".join(bits) + (" · 자동" if v.get("auto") else " · 알림만")
+
+
+def _spark(rows, width=560, height=110):
+    """일봉 [(날짜, 종가)] → 작은 선 그래프 SVG."""
+
+    vals = [c for _, c in rows][-120:]
+
+    if len(vals) < 2:
+        return ""
+
+    lo, hi = min(vals), max(vals)
+    span = (hi - lo) or 1.0
+    pts = " ".join(f"{i / (len(vals) - 1) * width:.1f},{height - 8 - (v - lo) / span * (height - 16):.1f}" for i, v in enumerate(vals))
+    up = vals[-1] >= vals[0]
+    color = "#ff6b6b" if up else "#6ea8ff"
+
+    return (f'<svg viewBox="0 0 {width} {height}" preserveAspectRatio="none" style="width:100%;height:{height}px;display:block">'
+            f'<polyline fill="none" stroke="{color}" stroke-width="2.2" points="{pts}"/></svg>')
+
+
+def _index_cards(codes):
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        quotes = list(pool.map(cached_quote, codes))
+
+    cards = []
+
+    for (code, name, group, icon), q in zip(ix.ITEMS, quotes):
+        if not q:
+            cards.append(f'<div class="ar-ixc"><div class="n">{icon} {ui.esc(name)}</div><div class="p">-</div><div class="g">{ui.esc(group)} · 시세 없음</div></div>')
+            continue
+
+        tone = _tone(q["pct"])
+        cards.append(
+            f'<div class="ar-ixc {tone}"><div class="n">{icon} {ui.esc(name)}</div><div class="p">{q["price"]:,.2f}</div>'
+            f'<div class="c {tone}">{q["pct"]:+.2f}%</div><div class="g">{ui.esc(group)}</div></div>'
+        )
+
+    return '<div class="ar-ixg">' + "".join(cards) + "</div>"
+
+
+def _set_margin(percent):
+    st.session_state["iv_ix_amt"] = float(st.session_state.get("iv_ix_free", 0.0)) * percent / 100
+
+
+def render_index(data, nick, today, summary):
+    """지수·코인 선물 (롱·숏 + 레버리지). 증거금(원)을 정하면 레버리지를 곱한 금액만큼 포지션을 잡아요."""
+
+    md(ui.frag(ui.section("지수·코인 선물", "⚡")))
+    md(_index_cards([c for c, _, _, _ in ix.ITEMS]))
+    code = st.selectbox("거래할 상품", [c for c, _, _, _ in ix.ITEMS], key="iv_ix_pick", format_func=lambda c: ix.NAMES[c])
+    name = ix.NAMES[code]
+    q = cached_quote(code)
+
+    if not q:
+        st.warning("시세를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.")
+
+        return
+
+    price = q["price"]
+    tone = _tone(q["pct"])
+    rows = cached_closes(code)
+    md(
+        f'<div class="ar-iv"><div class="nm">{ui.esc(name)} <span class="cd">{ui.esc(ix.symbol_of(code))} · 출처 {ui.esc(q.get("source", ""))}</span></div>'
+        f'<div class="px {tone}">{price:,.2f}<span class="chg">{q["change"]:+,.2f} ({q["pct"]:+.2f}%)</span></div>'
+        f'<div class="cd">{"거래 중" if q["status"] == "OPEN" else "마감"} · {ui.esc(q["time"])}</div>{_spark(rows)}</div>'
+    )
+
+    free = float(summary["free"])
+    st.session_state["iv_ix_free"] = free
+    dir_text = st.radio("방향", ["📈 롱 (오르면 이익)", "📉 숏 (내리면 이익)"], horizontal=True, key="iv_ix_dir")
+    direction = "long" if "롱" in dir_text else "short"
+    lev = st.slider("레버리지(배)", 1, mg.MAX_LEV, 5, key="iv_ix_lev")
+
+    if "iv_ix_amt" not in st.session_state:
+        st.session_state["iv_ix_amt"] = float(min(1_000_000, max(free, 10_000)))
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    for col, pct in zip((c1, c2, c3, c4), (10, 25, 50, 100)):
+        col.button(f"{pct}%", key=f"iv_ix_p{pct}", use_container_width=True, on_click=_set_margin, args=(pct,))
+
+    amount = st.number_input("증거금(원)", min_value=10_000.0, max_value=float(max(free, 10_000.0)), step=100_000.0, key="iv_ix_amt",
+                             help="내가 실제로 거는 돈이에요. 포지션 금액 = 증거금 × 레버리지")
+    notional = amount * lev
+    qty = notional / price if price else 0.0
+    liq = mg.liq_price({"entry": price, "dir": direction, "lev": lev})
+    st.caption(
+        f"포지션 금액 {wallet.won(notional)} · 청산가 약 {liq:,.2f} ({'−' if direction == 'long' else '+'}{mg.LIQ_LOSS / lev * 100:.1f}%) · "
+        f"투자 가능 금액 {wallet.won(free)}"
+    )
+
+    with st.expander("🎯 손절·익절 규칙 같이 걸기 (선택)"):
+        rule = _rule_inputs(f"iv_ixr_{code}")
+
+    label = ("📈 롱 " if direction == "long" else "📉 숏 ") + f"{lev}배 진입"
+
+    if st.button(label, key="iv_ix_go", type="primary", use_container_width=True, disabled=free < 10_000 or amount > free):
+        problem = _margin_open(nick, code, name, qty, lev, direction, today, rule if (rule["stop"] or rule["take"]) else None)
+        _after(problem, f"{name} {label} 완료")
+
+    with st.expander("⏰ 가격 예약 (이 가격에 닿으면 진입)"):
+        trig_text = st.radio("조건", ["이 가격 이하가 되면", "이 가격 이상이 되면"], horizontal=True, key="iv_ixt")
+        target = st.number_input("기준 가격", min_value=0.0001, value=float(price), step=1.0, key="iv_ixp")
+        share = st.radio("증거금 방식", ["금액(원)", "투자 가능 금액의 %"], horizontal=True, key="iv_ixm")
+        pct_mode = share.startswith("투자")
+        size = st.slider("투자 가능 금액의 %", 1, 100, 10, key="iv_ixs") if pct_mode else st.number_input("증거금(원)", min_value=10_000.0, value=float(min(1_000_000, max(free, 10_000))), step=100_000.0, key="iv_ixa")
+        title = ("롱" if direction == "long" else "숏") + f" {lev}배 진입 예약"
+
+        if st.button(f"{title} 걸기", key="iv_ixpg", use_container_width=True):
+            key = store.nick_key(nick)
+            now_text = datetime.datetime.now(KST).isoformat(timespec="seconds")
+            extra = {"kind": "margin_open", "idx": True, "dir": direction, "lev": lev, "rule": rule if (rule["stop"] or rule["take"]) else None}
+            problem = store.update(lambda d: inv.add_pending(
+                d, key, code, name, "buy", int(size), "le" if "이하" in trig_text else "ge", target, now_text, "pct" if pct_mode else "amt", extra))
+
+            if problem:
+                st.error(problem)
+            else:
+                st.toast(f"{title}을 걸었어요.")
+                st.rerun()
+
+    st.caption(
+        "가상 투자예요. 실제 선물이 아니라 지수·코인 시세(야후 파이낸스, 약간 지연될 수 있어요)를 따라 손익을 계산해요. "
+        "코인은 24시간, 지수는 해당 시장이 열려 있는 시간에 움직여요. 앱이 열려 있을 때만 청산가·규칙·예약을 확인해요."
+    )
 
 
 def _holdings(data, nick, today, summary):
@@ -933,7 +1079,7 @@ def render_invest(data, nick, today):
             f" · 청산 손익 {wallet.short_won(summary['lev_realized'], sign=True)} (총 자산에 포함돼 있어요)"
         )
 
-    tab_find, tab_have, tab_log = st.tabs(["🔎 종목 찾기", "📦 내 보유", "🧾 주문 내역"])
+    tab_find, tab_ix, tab_have, tab_log = st.tabs(["🔎 종목 찾기", "⚡ 지수·코인 선물", "📦 내 보유", "🧾 주문 내역"])
 
     with tab_find:
         text = st.text_input("종목 이름 또는 6자리 코드", key="iv_query", placeholder="예: 삼성전자 · 005930")
@@ -950,6 +1096,9 @@ def render_invest(data, nick, today):
             _detail(data, nick, today, pick, name, summary)
         else:
             st.caption("종목을 검색하면 현재가·최근 상승률·뉴스·공시를 보고 바로 사고팔 수 있어요.")
+
+    with tab_ix:
+        render_index(data, nick, today, summary)
 
     with tab_have:
         _holdings(data, nick, today, summary)
