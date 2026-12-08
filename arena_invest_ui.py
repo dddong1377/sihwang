@@ -385,6 +385,9 @@ def check_pending(nick, data, today, summary=None):
         if kind == "margin_close":
             problem = _margin_close(nick, row["pid"], row["code"], int(row["qty"]), "예약")
         elif kind == "margin_open":
+            if not row.get("idx") and not glb.regular_session(row["code"])[0]:
+                continue  # 정규장이 아니면 예약을 지우지 않고 기다려요
+
             lev = int(row.get("lev") or 1)
             free = (summary or {}).get("free", 0)
             if row.get("idx"):
@@ -760,8 +763,12 @@ def margin_form(nick, data, today, code, name, price, summary):
         rule = _rule_inputs(f"iv_mr_{code}")
 
     label = ("📈 롱 " if direction == "long" else "📉 숏 ") + f"{lev}배 진입"
+    open_now, why = glb.regular_session(code)
 
-    if st.button(label, key=f"iv_mgo_{code}", type="primary", use_container_width=True, disabled=max_qty < 1):
+    if not open_now:
+        st.warning(why + " 지금은 진입할 수 없고, 아래 '가격 예약'은 걸어 두면 정규장이 열린 뒤에 확인해요.")
+
+    if st.button(label, key=f"iv_mgo_{code}", type="primary", use_container_width=True, disabled=max_qty < 1 or not open_now):
         problem = _margin_open(nick, code, name, int(qty), lev, direction, today, rule if (rule["stop"] or rule["take"]) else None)
         _after(problem, f"{name} {label} 완료")
 
