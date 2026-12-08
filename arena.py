@@ -613,7 +613,7 @@ def render_prize(data):
         elif result["tied_all"]:
             outcome = {
                 "date": day_text(day), "win": "전원 공동 우승",
-                "lose": "전원 공동 꼴찌", "lose_note": "🐌 레이스로 한 명을 정해요",
+                "lose": "전원 공동 꼴찌", "lose_note": "🐌 레이스로 한 명을 정해요 (우승 상품 수령자도 레이스로 결정)",
             }
         else:
             many = len(result["last"]) > 1
@@ -623,6 +623,9 @@ def render_prize(data):
                 "lose_label": "공동 꼴찌" if many else "꼴찌",
                 "lose_note": "🐌 레이스로 한 명을 정해요" if many else "",
             }
+
+            if len(result["first"]) > 1:
+                outcome["win"] += " (공동 · 🐌 레이스로 수령자 결정)"
 
     md(ui.frag(ui.prize_hero("📅 일간 토너먼트 우승 상품", name_day, how_day, outcome)))
 
@@ -1005,14 +1008,19 @@ def render_results(data, nick):
             elif standing and standing["tied_all"]:
                 st.markdown(
                     f"🤝 참가자 전원({len(standing['rows'])}명)이 같은 성적이라 **전원 공동 우승이자 공동 꼴찌**예요 "
-                    "(꼴찌 한 명은 🐌 레이스로 결정)"
+                    "(상품 받을 사람과 꼴찌 한 명은 🐌 레이스로 결정)"
                 )
+                arena_snail.render(standing["first"], f"day:{key}", "🏆 우승 상품 수령자 레이스", mode="win")
                 arena_snail.render(standing["last"], f"day:{key}", "🐌 오늘의 꼴찌 뽑기 레이스")
             elif standing:
                 st.markdown(
                     f"🥇 우승 **{', '.join(standing['first'])}** · "
                     f"🥄 **{last_text(standing['last'])}** (꼴찌가 상품을 쏩니다)"
                 )
+
+                if len(standing["first"]) > 1:
+                    st.caption("🏆 공동 우승이라 상품 받을 한 명은 레이스로 정해요 (점수·순위에는 영향 없어요)")
+                    arena_snail.render(standing["first"], f"day:{key}", "🏆 우승 상품 수령자 레이스", mode="win")
 
                 if len(standing["last"]) > 1:
                     arena_snail.render(standing["last"], f"day:{key}", "🐌 오늘의 꼴찌 뽑기 레이스")
@@ -1313,6 +1321,10 @@ def render_season(data, nick):
             md(ui.frag(ui.me_pill(
                 f"🏆 {month}월 시즌 MVP <b>{ui.esc(', '.join(c['nick'] for c in champs))}</b>"
             )))
+
+            if len(champs) > 1:
+                st.caption("공동 MVP라 상품 받을 한 명은 🐌 레이스로 정해요 (기록·순위에는 영향 없어요)")
+                arena_snail.render([c["nick"] for c in champs], f"season:{year}-{month}", "🏆 시즌 상품 수령자 레이스", mode="win")
     else:
         md(ui.frag(ui.podium([])))
         st.caption(f"그 달 판정된 대결이 {logic.MIN_SEASON}개 이상인 참가자부터 시즌 순위에 들어갑니다.")

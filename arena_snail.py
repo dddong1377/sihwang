@@ -12,7 +12,7 @@ import random
 import streamlit.components.v1 as components
 
 
-def plan(names, seed):
+def plan(names, seed, mode="lose"):
     """{'lanes': [{'name','dur','way'}], 'loser': 이름}.
     dur(초)가 가장 긴 달팽이가 마지막에 도착해 꼴찌가 됩니다. way는 중간 통과 지점 [(시간비율, 위치비율)]."""
 
@@ -30,11 +30,19 @@ def plan(names, seed):
 
     loser = max(lanes, key=lambda lane: (lane["dur"], lane["name"]))["name"]
 
-    return {"lanes": lanes, "loser": loser}
+    winner = min(lanes, key=lambda lane: (lane["dur"], lane["name"]))["name"]
+
+    return {"lanes": lanes, "loser": loser, "winner": winner, "mode": mode}
 
 
 def loser_of(names, seed):
     return plan(names, seed)["loser"]
+
+
+def winner_of(names, seed):
+    """우승 동점자 중 상품 받을 한 명. 꼴찌 레이스와 값이 겹치지 않게 시드를 따로 써요."""
+
+    return plan(names, "win|" + str(seed), "win")["winner"]
 
 
 _HTML = """
@@ -154,12 +162,17 @@ document.getElementById('go').onclick = function () {
       if (rows.every(r => r.done)) {
         clearInterval(timer); timer = null; btn.disabled = false; btn.textContent = '🐌 다시 보기';
         box.classList.remove('go');
-        rows.forEach(r => {
-          if (r.l.name === P.loser) { r.row.classList.add('lose'); r.over.textContent = '🥄'; }
-        });
-        const first = rows.reduce((a, b) => (a.l.dur <= b.l.dur ? a : b));
-        if (first.l.name !== P.loser) first.row.classList.add('win');
-        document.getElementById('res').textContent = '🥄 꼴찌는 ' + P.loser + '! 상품은 ' + P.loser + '님이 쏩니다';
+        if (P.mode === 'win') {
+          rows.forEach(r => { if (r.l.name === P.winner) { r.row.classList.add('win'); r.over.textContent = '🏆'; } });
+          document.getElementById('res').textContent = '🏆 우승은 ' + P.winner + '! 상품은 ' + P.winner + '님이 받아요';
+        } else {
+          rows.forEach(r => {
+            if (r.l.name === P.loser) { r.row.classList.add('lose'); r.over.textContent = '🥄'; }
+          });
+          const first = rows.reduce((a, b) => (a.l.dur <= b.l.dur ? a : b));
+          if (first.l.name !== P.loser) first.row.classList.add('win');
+          document.getElementById('res').textContent = '🥄 꼴찌는 ' + P.loser + '! 상품은 ' + P.loser + '님이 쏩니다';
+        }
       }
     }, 40);
   });
@@ -170,7 +183,7 @@ place();
 """
 
 
-def render(names, seed, title="🐌 꼴찌 뽑기 달팽이 레이스"):
+def render(names, seed, title="🐌 꼴찌 뽑기 달팽이 레이스", mode="lose"):
     """공동 꼴찌(2명 이상)일 때만 호출하세요. 달팽이 레이스 화면을 표시하고 정해진 꼴찌 이름을 돌려줍니다."""
 
     names = list(dict.fromkeys(str(n) for n in names))
@@ -178,7 +191,7 @@ def render(names, seed, title="🐌 꼴찌 뽑기 달팽이 레이스"):
     if len(names) < 2:
         return names[0] if names else None
 
-    data = plan(names, seed)
+    data = plan(names, ("win|" + str(seed)) if mode == "win" else seed, mode)
 
     def js(value):
         return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c").replace("</", "<\\/")
@@ -186,4 +199,4 @@ def render(names, seed, title="🐌 꼴찌 뽑기 달팽이 레이스"):
     page = _HTML.replace("__PLAN__", js(data)).replace("__TITLE__", js(title))
     components.html(page, height=176 + 46 * len(names))
 
-    return data["loser"]
+    return data["winner"] if mode == "win" else data["loser"]
