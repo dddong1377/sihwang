@@ -13,7 +13,7 @@
 
 import device
 
-TAB_LABELS = ["🎯 대결", "📋 결과", "📊 통계", "🏆 랭킹", "🛒 상점", "🔧 관리"]
+TAB_LABELS = ["🎯 대결", "📋 결과", "📊 통계", "🏆 랭킹", "🛒 상점", "📟 터미널", "🔧 관리"]
 
 NAV_KEY = "arena_nav"      # 아래쪽 탭바를 감싸는 컨테이너 키
 ACCT_KEY = "arena_acct"    # 로그인 상태 줄 컨테이너 키

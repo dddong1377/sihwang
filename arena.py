@@ -1952,6 +1952,22 @@ def render_admin(data):
 # 화면
 # ===============================================================
 
+def render_terminal(data, nick):
+    """📟 터미널 탭 (스켈핑·뉴스·리서치·13F·펀드레이징). 실패해도 다른 탭엔 영향이 없어요."""
+
+    if not flags.on(data, "terminal"):
+        st.info(flags.off_text("terminal"))
+
+        return
+
+    try:
+        import arena_terminal_ui
+
+        arena_terminal_ui.render(data, nick)
+    except Exception as error:
+        st.error(f"터미널을 불러오지 못했어요: {str(error)[:120]}")
+
+
 def main():
     now = now_kst()
     day = logic.active_round_date(now)
@@ -1981,6 +1997,14 @@ def main():
     # 티어 날개 그림(지금 참가자들이 가진 티어 것만)
     md(tier.css())
     md(f"<style>{arena_info.CSS}{skins.CSS}</style>")
+
+    try:   # 터미널 스타일 공통 테마 (검정 + 주황 번호 머리띠)
+        import terminal_theme
+
+        md(f"<style>{terminal_theme.GLOBAL_CSS}</style>")
+    except Exception:
+        pass
+
     on_phone = mobile.is_mobile()
 
     if on_phone:   # 휴대폰 전용 화면: PC 화면과 CSS·배치가 따로 있습니다 (arena_mobile.py)
@@ -2031,7 +2055,7 @@ def main():
 
     if on_phone:   # 아래쪽 탭바 (엄지로 닿는 곳)
         with st.container(key=mobile.NAV_KEY):
-            tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(tab_names(*mobile.TAB_LABELS))
+            tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_term, tab_admin = st.tabs(tab_names(*mobile.TAB_LABELS))
 
         try:
             import streamlit.components.v1 as components
@@ -2040,8 +2064,8 @@ def main():
         except Exception:
             pass
     else:
-        tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(
-            tab_names("🎯 오늘의 대결", "📋 결과·내 기록", "📊 내 통계", "🏆 랭킹", "🛒 상점", "🔧 관리자")
+        tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_term, tab_admin = st.tabs(
+            tab_names("🎯 오늘의 대결", "📋 결과·내 기록", "📊 내 통계", "🏆 랭킹", "🛒 상점", "📟 터미널", "🔧 관리자")
         )
 
     with tab_play:
@@ -2062,6 +2086,9 @@ def main():
 
     with tab_shop:
         shop.render_shop(data, nick, now.date())
+
+    with tab_term:
+        render_terminal(data, nick)
 
     with tab_admin:
         render_admin(data)

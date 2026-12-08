@@ -23,15 +23,15 @@ KST = ZoneInfo("Asia/Seoul")
 CSS = """
 <style>
 .qt-strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:4px 0 10px}
-.qt-c,.qt-p{background:#0a0e13;border:1px solid #1c2733;border-radius:10px;color:#cfe3ff;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.qt-c,.qt-p{background:#0a0e11;border:1px solid #2a2f33;border-radius:3px;color:#cfe3ff;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .qt-c{padding:7px 9px}.qt-p{padding:10px 12px;margin:6px 0}
-.qt-l{font-size:11.6px;letter-spacing:.09em;color:#8fb0cf;text-transform:uppercase}
+.qt-l{font-size:11.6px;letter-spacing:.09em;color:#ffa31a;text-transform:uppercase}
 .qt-v{font-size:15px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qt-s{font-size:12.8px;color:#a0bad3;margin-top:1px}
 .qt-up{color:#ff6b6b}.qt-dn{color:#5aa2ff}.qt-ok{color:#38e08c}.qt-warn{color:#ffb454}
 .qt-live{font-size:11px;color:#38e08c;border:1px solid #1f5c43;border-radius:4px;padding:0 4px;margin-left:6px}
 .qt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px;margin:6px 0}
-.qt-t{border-radius:10px;padding:8px 9px;color:#fff;font-family:ui-monospace,Menlo,Consolas,monospace;border:1px solid rgba(255,255,255,.08)}
+.qt-t{border-radius:3px;padding:8px 9px;color:#fff;font-family:ui-monospace,Menlo,Consolas,monospace;border:1px solid rgba(255,255,255,.08)}
 .qt-t .n{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qt-t .k{font-size:21px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15}
 .qt-t .m{font-size:12.2px;opacity:.85;line-height:1.35}
@@ -224,7 +224,7 @@ def attractor_svg(series, window=150, w=360, h=280, framed=True):
     )
 
     return (
-        f'<svg viewBox="0 0 {w} {h}" width="100%" style="{'background:#0a0e13;border:1px solid #1c2733;border-radius:10px;' if framed else ''}display:block">'
+        f'<svg viewBox="0 0 {w} {h}" width="100%" style="{'background:#0a0e11;border:1px solid #2a2f33;border-radius:3px;' if framed else ''}display:block">'
         f'{box}{"".join(segs)}<circle cx="{lx:.1f}" cy="{ly:.1f}" r="5" fill="none" stroke="#fff" stroke-width="1.4"/>'
         f'<circle cx="{lx:.1f}" cy="{ly:.1f}" r="1.8" fill="#fff"/>{axes}'
         f'<text x="{w - 8}" y="{h - 8}" text-anchor="end" font-size="{fs}" fill="#cfe3ff">{label}</text></svg>'
@@ -557,6 +557,13 @@ def render(load, days, rf, now=None):
     now = now or datetime.datetime.now(KST)
     today = now.date()
     md(CSS)
+
+    try:
+        import terminal_theme
+
+        md(f"<style>{terminal_theme.GLOBAL_CSS}</style>")
+    except Exception:
+        pass
     qv.md(qv.PAGE_CSS)
     head = st.container()
 

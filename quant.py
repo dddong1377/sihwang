@@ -200,6 +200,13 @@ for entry in (first, second):
 
 st.markdown(CARD_CSS, unsafe_allow_html=True)
 
+try:   # 터미널 스타일(검정 + 주황 번호 머리띠) 공통 테마
+    import terminal_theme as _tt
+
+    st.markdown(f"<style>{_tt.GLOBAL_CSS}</style>", unsafe_allow_html=True)
+except Exception:
+    pass
+
 tab_main, tab_sig, tab_port, tab_bt, tab_sim, tab_term = st.tabs(["📈 종목 분석", "🧭 신호·국면", "🧺 비교·포트폴리오", "🧪 백테스트", "🎲 시뮬레이션", "🖥 터미널"])
 
 
