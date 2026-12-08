@@ -346,14 +346,15 @@ DOCK_CSS = """
 """
 
 
-def _pos_snapshot(summary):
-    """내 포지션을 서버가 직접 계산해서 만들어요 (화면에서 값을 보내지 않아요)."""
+def _pos_snapshot(summary, lev_ids=(), codes=(), with_ret=False):
+    """고른 포지션만 서버가 직접 계산해서 만들어요 (화면에서 값을 보내지 않아요)."""
 
     lev = [{"name": str(v["name"])[:12], "dir": v["dir"], "lev": v["lev"], "entry": round(v["entry"], 4), "roe": round(v["roe"], 1), "pnl": round(v["pnl"]),
-            "liq": round(v.get("liq") or 0, 4), "margin": round(v.get("margin") or 0), "price": round(v.get("price") or 0, 4)} for v in (summary.get("lev") or [])[:4]]
-    stk = [{"name": str(h["name"])[:12], "pct": round(h["pct"], 1), "pnl": round(h.get("pnl", 0))} for h in (summary.get("holdings") or [])[:3]]
+            "liq": round(v.get("liq") or 0, 4), "margin": round(v.get("margin") or 0), "price": round(v.get("price") or 0, 4)}
+           for v in (summary.get("lev") or []) if v.get("id") in set(lev_ids)][:6]
+    stk = [{"name": str(h["name"])[:12], "pct": round(h["pct"], 1), "pnl": round(h.get("pnl", 0))} for h in (summary.get("holdings") or []) if h.get("code") in set(codes)][:6]
 
-    return {"lev": lev, "stock": stk, "ret": round(summary.get("ret", 0), 2)} if (lev or stk) else None
+    return {"lev": lev, "stock": stk, "ret": round(summary.get("ret", 0), 2) if with_ret else None} if (lev or stk) else None
 
 
 def _msg_html(m, me=""):
@@ -368,7 +369,8 @@ def _msg_html(m, me=""):
     cards = [iv.position_card(v["name"], v["dir"], v["lev"], v["entry"], v["roe"], v["pnl"], v.get("liq"), v.get("margin"), v.get("price")) for v in pos.get("lev", [])]
     cards += [iv.position_card(h["name"], "long", 1, 0, h["pct"], h.get("pnl"), spot=True) for h in pos.get("stock", [])]
     extra = f'<span class="ch-b">{ui.esc(m["text"])}</span>' if m.get("text") else ""
-    note = f'<div style="font-size:10.5px;color:#ffb454;margin:2px 0">📤 내 포지션 공유 · 시즌 수익률 {pos.get("ret", 0):+.2f}% (공유한 시점)</div>'
+    ret = f' · 시즌 수익률 {pos["ret"]:+.2f}%' if pos.get("ret") is not None else ""
+    note = f'<div style="font-size:10.5px;color:#ffb454;margin:2px 0">📤 내 포지션 공유{ret} (공유한 시점)</div>'
 
     return f'<div class="ch-m{mine}">{head}{note}{"".join(cards)}{extra}</div>'
 
@@ -397,6 +399,47 @@ def _summary_now(data, nick, today):
     codes = inv.codes_of(data, key, inv.month_text(today.year, today.month))
 
     return inv.summary(data, key, today.year, today.month, iv.live_prices(codes).get)
+
+
+def _share_picker(data, nick, today):
+    """공유할 포지션을 직접 골라요. 고르지 않은 것은 올라가지 않아요."""
+
+    summary = _summary_now(data, nick, today)
+    lev, hold = summary.get("lev") or [], summary.get("holdings") or []
+    box = st.container(border=True)
+
+    if not lev and not hold:
+        box.caption("공유할 포지션이 없어요.")
+
+        return
+
+    labels = {}
+
+    for v in lev:
+        labels[("l", v["id"])] = f"{'📈 롱' if v['dir'] == 'long' else '📉 숏'} {v['lev']}x {v['name']} ({v['roe']:+.1f}%)"
+
+    for h in hold:
+        labels[("s", h["code"])] = f"📦 {h['name']} ({h['pct']:+.1f}%)"
+
+    picked = box.multiselect("공유할 포지션 고르기", list(labels), format_func=lambda k: labels[k], key="ch_pick", placeholder="눌러서 고르세요")
+    with_ret = box.checkbox("시즌 총 수익률도 같이 공유", value=False, key="ch_ret")
+    note = box.text_input("한마디 (선택)", max_chars=80, key="ch_note", placeholder="예: 비트 숏 잡았다")
+    c1, c2 = box.columns(2)
+
+    if c1.button("공유하기", key="ch_do_share", type="primary", disabled=not picked, use_container_width=True):
+        snap = _pos_snapshot(summary, [k[1] for k in picked if k[0] == "l"], [k[1] for k in picked if k[0] == "s"], with_ret)
+        problem = chat.post(nick, note, kind="pos", pos=snap)
+
+        if problem:
+            st.toast(problem)
+        else:
+            st.session_state["ch_share"] = False
+            st.session_state.pop("ch_pick", None)
+            st.rerun()
+
+    if c2.button("취소", key="ch_cancel_share", use_container_width=True):
+        st.session_state["ch_share"] = False
+        st.rerun()
 
 
 def render_dock(data, nick, today):
@@ -428,16 +471,18 @@ def render_dock(data, nick, today):
 
         _chat_live()
 
+        if state.get("ch_share"):
+            _share_picker(data, nick, today)
+
         with st.form("ch_form", clear_on_submit=True):
             text = st.text_input("메시지", max_chars=chat.MAX_TEXT, placeholder="메시지... (200자)", label_visibility="collapsed")
             c1, c2 = st.columns([1, 1])
             send = c1.form_submit_button("전송", use_container_width=True, type="primary")
-            share = c2.form_submit_button("📤 내 포지션", use_container_width=True)
+            share = c2.form_submit_button("📤 포지션 고르기", use_container_width=True)
 
     if send:
         problem = chat.post(nick, text)
         st.toast(problem) if problem else st.rerun()
     elif share:
-        snap = _pos_snapshot(_summary_now(data, nick, today))
-        problem = chat.post(nick, text, kind="pos", pos=snap)
-        st.toast(problem) if problem else st.rerun()
+        state["ch_share"] = not state.get("ch_share")
+        st.rerun()
