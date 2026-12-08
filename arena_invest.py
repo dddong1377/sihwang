@@ -454,11 +454,12 @@ def _num(value):
         return None
 
 
-def quote(code):
-    """{name, price, change, pct, status, time} 또는 None. 장중엔 현재가, 마감 후엔 종가. 해외 심볼은 원화로 환산."""
+def quote(code, strict=False):
+    """{name, price, change, pct, status, time} 또는 None. 장중엔 현재가, 마감 후엔 종가. 해외 심볼은 원화로 환산.
+    strict=True 는 거래용: 코인은 업비트 값만 써요 (못 받으면 None)."""
 
     if ix.is_coin(code):
-        return glb.coin_quote(ix.symbol_of(code), ix.NAMES.get(code, ""))
+        return glb.coin_quote(ix.symbol_of(code), ix.NAMES.get(code, ""), fallback=not strict)
 
     if ix.is_index(code):
         return glb.index_quote(ix.symbol_of(code), ix.NAMES.get(code, ""))

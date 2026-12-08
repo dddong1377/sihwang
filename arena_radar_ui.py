@@ -11,6 +11,7 @@ import arena_index as ix
 import arena_invest as inv
 import arena_invest_ui as iv
 import arena_radar as rd
+import arena_reports as rep
 import arena_store as store
 import arena_ui as ui
 import arena_wallet as wallet
@@ -339,7 +340,21 @@ DOCK_CSS = """
 [class*="st-key-ch_panel"] .ch-m .ch-b{display:inline-block;background:#161d23;border-radius:4px;padding:6px 9px;margin-top:2px}
 [class*="st-key-ch_panel"] .ch-me{text-align:right}[class*="st-key-ch_panel"] .ch-me .ch-b{background:#2a2110;border:1px solid #6b4a10}
 [class*="st-key-ch_panel"] .pc{margin:4px 0;padding:9px 10px 8px}[class*="st-key-ch_panel"] .pc-g{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 8px;margin-bottom:8px}[class*="st-key-ch_panel"] .pc-g b{font-size:12px}[class*="st-key-ch_panel"] .pc-g span{font-size:9px}
+.st-key-bug_dock{position:fixed!important;top:10px;right:236px;z-index:1000002;width:auto!important}
+.st-key-bug_dock button{background:#10161b!important;color:#ffb454!important;border:1px solid #ffa31a!important;border-radius:6px!important;font-weight:800!important;font-size:13px!important;padding:6px 10px!important;min-height:0!important}
+.st-key-bug_dock button p{color:#ffb454!important;font-weight:800!important}
+.st-key-bug_panel{position:fixed!important;right:14px;bottom:14px;width:min(390px,calc(100vw - 28px))!important;max-height:min(82vh,620px);overflow:auto;z-index:1000001;background:#0a0d11;border:1px solid #ffa31a;border-radius:6px;box-shadow:0 18px 50px -10px #000;padding:0 12px 12px}
+.st-key-bug_panel .bug-hd{background:#ffa31a;color:#111!important;font-weight:800;padding:9px 12px;margin:0 -12px 8px;font-size:14px}
+.st-key-bug_panel .bug-hd *{color:#111!important}
+.st-key-bug_panel label p,.st-key-bug_panel [data-testid="stCaptionContainer"]{color:#e8f1ec!important}
+.st-key-bug_panel .bug-row{background:#161d23;border-radius:4px;padding:6px 9px;margin:4px 0;font-size:12.5px;color:#e8f1ec!important}
+.st-key-bug_panel .bug-row small{color:#8aa093!important}
+.st-key-bug_close{position:absolute!important;right:6px;top:4px;z-index:3;width:auto!important}
+.st-key-bug_close button{background:transparent!important;color:#111!important;border:0!important;font-size:20px!important;min-height:0!important;padding:0 8px!important}
+.st-key-bug_close button p{color:#111!important;font-size:20px!important}
 @media (max-width:700px){
+.st-key-bug_dock{right:206px;top:8px}
+.st-key-bug_panel{top:56px;bottom:74px;right:8px;left:8px;width:auto!important;max-height:none}
 .st-key-ch_dock{right:56px;top:8px}
 [class*="st-key-ch_panel"]{top:56px;bottom:74px;right:8px;left:8px;width:auto!important;height:auto}
 [class*="st-key-ch_panel"] .ch-box{height:calc(100vh - 56px - 74px - 215px)}}
@@ -467,10 +482,81 @@ def _close_picker():
         state.pop(k, None)
 
 
+def _toggle_bug():
+    st.session_state["bug_open"] = not st.session_state.get("bug_open")
+
+
+def _diag_now():
+    """제보에 같이 붙는 진단 정보: 최근 드래그 결과와 마지막 시세 몇 개."""
+
+    state, out = st.session_state, {"drag": {}, "ticks": {}}
+
+    for k, v in list(state.items()):
+        k = str(k)
+
+        if k.startswith("iv_dr_res_") and isinstance(v, dict):
+            out["drag"][k[10:]] = {x: v.get(x) for x in ("text", "exit", "pnl")}
+        elif k.startswith("iv_tk_") and v:
+            out["ticks"][k[6:]] = [[int(t), p] for t, p in v[-5:]]
+
+    out["lev"], out["amount"] = state.get("iv_dr_lev"), state.get("iv_dr_amt")
+
+    return out
+
+
+def render_bug_box(data, nick):
+    """상단 채팅방 옆 '오류 제보' 상자."""
+
+    import arena_flags
+
+    if not nick or not arena_flags.on(data, "reports"):
+        return
+
+    state = st.session_state
+    md(f"<style>{DOCK_CSS}</style>")
+
+    with st.container(key="bug_dock"):
+        st.button("🐞 오류 제보", key="bug_toggle", on_click=_toggle_bug)
+
+    if not state.get("bug_open"):
+        return
+
+    with st.container(key="bug_panel"):
+        md('<div class="bug-hd">🐞 오류 제보 <small>· 보낸 내용은 관리자만 봐요</small></div>')
+
+        with st.container(key="bug_close"):
+            st.button("✕", key="bug_close_btn", on_click=_toggle_bug)
+
+        with st.form("bug_form", clear_on_submit=True):
+            cat = st.selectbox("어디서 생겼나요?", rep.CATEGORIES, key="bug_cat")
+            text = st.text_area("무슨 일이 있었나요?", max_chars=rep.MAX_TEXT, height=110, placeholder="예) BTC 드래그 롱 → 손을 뗐는데 닿지 않은 가격에 청산됐어요", key="bug_text")
+            st.caption("지금 화면의 최근 드래그 결과·시세가 함께 첨부돼서 원인을 찾는 데 도움이 돼요.")
+            send = st.form_submit_button("보내기", use_container_width=True, type="primary")
+
+        if send:
+            diag = _diag_now()
+            problem = store.update(lambda d: rep.add(d, nick, cat, text, diag))
+
+            if problem:
+                st.warning(problem)
+            else:
+                st.success("제보가 접수됐어요. 고마워요!")
+
+        mine = rep.mine(data, nick)
+
+        if mine:
+            md('<div style="color:#8aa093;font-size:12px;margin-top:6px">내 제보</div>' + "".join(
+                f'<div class="bug-row"><b>{"✅ 처리됨" if r.get("state") == "done" else "⏳ 접수"}</b> · {ui.esc(r.get("cat", ""))} <small>{ui.esc(r.get("at", ""))}</small><br>{ui.esc(str(r.get("text", ""))[:80])}</div>'
+                for r in mine
+            ))
+
+
 def render_dock(data, nick, today):
     """어느 탭에서나 위쪽에 '채팅방' 상자가 떠 있고, 누르면 채팅창이 열려요."""
 
     import arena_flags
+
+    render_bug_box(data, nick)
 
     if not nick or not arena_flags.on(data, "chat"):
         return

@@ -234,22 +234,26 @@ def _upbit(path, params):
     return r.json() if r.ok else None
 
 
-def coin_quote(market, name=""):
-    """market 예: 'KRW-BTC'. 원화 가격 그대로."""
+def coin_quote(market, name="", fallback=True):
+    """market 예: 'KRW-BTC'. 원화 가격 그대로. fallback=False 면 업비트만 써요 (거래용: 다른 출처 가격이 섞이면 안 되니까)."""
 
-    try:
-        rows = _upbit("ticker", {"markets": market})
-        row = rows[0]
-        price = float(row["trade_price"])
+    for attempt in range(2):
+        try:
+            rows = _upbit("ticker", {"markets": market})
+            row = rows[0]
+            price = float(row["trade_price"])
 
-        return {
-            "name": name or market, "price": price, "change": float(row.get("signed_change_price") or 0.0),
-            "pct": float(row.get("signed_change_rate") or 0.0) * 100, "status": "OPEN",
-            "time": datetime.datetime.fromtimestamp(int(row.get("timestamp") or 0) / 1000).strftime("%Y-%m-%d %H:%M:%S") if row.get("timestamp") else "",
-            "global": True, "idx": True, "source": "업비트",
-        }
-    except Exception:
-        pass
+            return {
+                "name": name or market, "price": price, "change": float(row.get("signed_change_price") or 0.0),
+                "pct": float(row.get("signed_change_rate") or 0.0) * 100, "status": "OPEN",
+                "time": datetime.datetime.fromtimestamp(int(row.get("timestamp") or 0) / 1000).strftime("%Y-%m-%d %H:%M:%S") if row.get("timestamp") else "",
+                "global": True, "idx": True, "source": "업비트",
+            }
+        except Exception:
+            time.sleep(0.25)
+
+    if not fallback:
+        return None
 
     rate = fx()
     got = index_quote(market.split("-")[1] + "-USD", name) if rate else None

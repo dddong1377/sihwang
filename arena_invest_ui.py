@@ -1041,16 +1041,23 @@ def _drag_trade(nick, code, name, ev, ticks, lev, amount, today):
     for leg in legs:
         entry = tick_map.get(leg.get("t0")) if isinstance(leg, dict) else None
 
-        if leg.get("dir") not in ("long", "short") or entry is None or now_ms - int(leg.get("t0") or 0) > 10 * 60 * 1000:
+        if leg.get("dir") not in ("long", "short") or entry is None or now_ms - int(leg.get("t0") or 0) > 90 * 1000:
             return {**base, "text": "시세 기록을 찾지 못해 취소했어요", "tone": "lose"}
 
         entries.append(entry)
 
-    fresh = inv.quote(code)
+    # 청산가 = 손을 뗀 순간(t1) 화면에 보였던 서버 기록 시세. 이후에 새로 조회한 값은 쓰지 않아요 (안 닿은 가격에 청산되는 문제 방지)
+    t1 = ev.get("t1")
+    exit_price = tick_map.get(t1) if t1 is not None else None
 
-    if not fresh:
+    if exit_price is None or abs(now_ms - int(t1 or 0)) > 90 * 1000:
+        recent = [p for t, p in ticks if now_ms - t <= 30 * 1000]
+        exit_price = recent[-1] if recent else None
+
+    if exit_price is None:
         return {**base, "text": "현재가를 불러오지 못해 취소했어요", "tone": "lose"}
 
+    fresh = {"price": exit_price}
     exits = entries[1:] + [fresh["price"]]
     now_text = datetime.datetime.now(KST).isoformat(timespec="seconds")
     state = {"pnl": 0.0, "done": 0, "problem": ""}
@@ -1090,7 +1097,8 @@ def _drag_trade(nick, code, name, ev, ticks, lev, amount, today):
     pnl = state["pnl"]
     last_dir = legs[state["done"] - 1]["dir"]
     side = "롱" if last_dir == "long" else "숏"
-    text = f"{'방향 전환 ' + str(state['done']) + '회 · ' if state['done'] > 1 else ''}{side} {lev}배 청산 {wallet.short_won(pnl, sign=True)}"
+    last_i = state["done"] - 1
+    text = f"{'방향 전환 ' + str(state['done']) + '회 · ' if state['done'] > 1 else ''}{side} {lev}배 {entries[last_i]:,.0f}→{exits[last_i]:,.0f} 청산 {wallet.short_won(pnl, sign=True)}"
     tone = "win" if pnl >= 0 else "lose"
 
     if state["problem"]:
@@ -1135,7 +1143,10 @@ def drag_live(nick, code, name, today):
 
     candles, ticks = state[can_key], state[tick_key]
     book, chg, src = None, None, ""
-    fresh = inv.quote(code) if (on or not candles) else None
+    fresh = inv.quote(code, strict=True) if (on or not candles) else None
+
+    if fresh and ticks and abs(fresh["price"] / ticks[-1][1] - 1) > 0.03:
+        fresh = None  # 직전 값에서 3% 넘게 튄 시세는 오류로 보고 버려요
 
     if fresh:
         now_ms = int(time.time() * 1000)
@@ -1333,14 +1344,6 @@ def _holdings(data, nick, today, summary):
     if not all(h["live"] for h in holdings):
         st.caption("일부 종목은 현재가를 못 불러와 평균단가로 계산했어요.")
 
-    md(ui.frag(ui.section("손절·익절 규칙", "🎯")))
-    rule_pick = st.selectbox("규칙을 걸 종목", [h["code"] for h in holdings], format_func=lambda c: next(h["name"] for h in holdings if h["code"] == c), key="iv_rule_pick")
-    rule_item = next(h for h in holdings if h["code"] == rule_pick)
-    rule_editor(nick, data, rule_pick, rule_item["name"], rule_item)
-
-    margin_panel(nick, data, summary, today)
-    saved_panel(nick, data)
-
     md(ui.frag(ui.section("매도", "💸")))
     pick = st.selectbox("종목", [h["code"] for h in holdings], format_func=lambda c: next(h["name"] for h in holdings if h["code"] == c), key="iv_sell_pick")
     item = next(h for h in holdings if h["code"] == pick)
@@ -1348,6 +1351,15 @@ def _holdings(data, nick, today, summary):
 
     if st.button(f"{item['name']} {int(qty):,}주 매도", key="iv_sell_go", use_container_width=True):
         _after(_order(nick, "sell", pick, item["name"], int(qty), today), f"{item['name']} {int(qty):,}주 매도")
+
+    with st.expander("🎯 손절·익절 규칙"):
+        rule_pick = st.selectbox("규칙을 걸 종목", [h["code"] for h in holdings], format_func=lambda c: next(h["name"] for h in holdings if h["code"] == c), key="iv_rule_pick")
+        rule_item = next(h for h in holdings if h["code"] == rule_pick)
+        rule_editor(nick, data, rule_pick, rule_item["name"], rule_item)
+
+    with st.expander("⚡ 롱·숏 포지션 / 예약 주문"):
+        margin_panel(nick, data, summary, today)
+        saved_panel(nick, data)
 
 
 def _closed_rows(data, key, month, kind):
