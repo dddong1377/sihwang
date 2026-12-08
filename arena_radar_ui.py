@@ -321,28 +321,47 @@ DOCK_CSS = """
 .st-key-ch_dock{position:fixed!important;top:10px;right:64px;z-index:1000002;width:auto!important}
 .st-key-ch_dock button{background:#ffa31a!important;color:#111!important;border:0!important;border-radius:6px!important;font-weight:800!important;font-size:13px!important;padding:6px 12px!important;min-height:0!important;box-shadow:0 4px 14px -4px rgba(255,163,26,.7)}
 .st-key-ch_dock button p{color:#111!important;font-weight:800!important}
-.st-key-ch_panel{position:fixed!important;right:14px;bottom:14px;width:min(390px,calc(100vw - 28px))!important;height:min(76vh,560px);z-index:1000001;background:#0a0d11;border:1px solid #ffa31a;border-radius:6px;box-shadow:0 18px 50px -10px #000;overflow:hidden;padding:0!important;gap:0!important}
-.st-key-ch_panel [data-testid="stVerticalBlock"]{gap:.35rem}
-.st-key-ch_panel .ch-hd{background:#ffa31a;color:#111;font-weight:800;padding:9px 12px;font-size:14px;display:flex;justify-content:space-between;align-items:center}
-.st-key-ch_panel .ch-hd small{font-weight:700;opacity:.8}
-.st-key-ch_panel .ch-sub{background:#10161b!important;padding:8px 12px;border-bottom:1px solid #2a3b33;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.st-key-ch_panel .ch-sub .ch-chip{background:#0a0d11!important;border:1px solid #2ee6a0;color:#2ee6a0!important;border-radius:999px;padding:3px 11px;font-size:13px;font-weight:800;line-height:1.3}
-.st-key-ch_panel .ch-sub .ch-chip.me{border-color:#ffb454;color:#ffd08a!important}
-.st-key-ch_panel .ch-sub .ch-chip *{color:inherit!important}
-.st-key-ch_panel .ch-hd,.st-key-ch_panel .ch-hd *{color:#111!important}
-.st-key-ch_panel .ch-m,.st-key-ch_panel .ch-m .ch-b{color:#e8f1ec!important}.st-key-ch_panel .ch-m b{color:#2ee6a0!important}.st-key-ch_panel .ch-m small{color:#8aa093!important}
-.st-key-ch_panel .ch-box{height:calc(min(76vh,560px) - 215px);display:flex;flex-direction:column-reverse;border:0;border-radius:0;background:#0a0d11}
+[class*="st-key-ch_panel"]{position:fixed!important;right:14px;bottom:14px;width:min(390px,calc(100vw - 28px))!important;height:min(76vh,560px);z-index:1000001;background:#0a0d11;border:1px solid #ffa31a;border-radius:6px;box-shadow:0 18px 50px -10px #000;overflow:hidden;padding:0!important;gap:0!important}
+[class*="st-key-ch_panel"] [data-testid="stVerticalBlock"]{gap:.35rem}
+[class*="st-key-ch_panel"] .ch-hd{background:#ffa31a;color:#111;font-weight:800;padding:9px 12px;font-size:14px;display:flex;justify-content:space-between;align-items:center}
+[class*="st-key-ch_panel"] .ch-hd small{font-weight:700;opacity:.8}
+[class*="st-key-ch_panel"] .ch-sub{background:#10161b!important;padding:8px 12px;border-bottom:1px solid #2a3b33;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+[class*="st-key-ch_panel"] .ch-sub .ch-chip{background:#0a0d11!important;border:1px solid #2ee6a0;color:#2ee6a0!important;border-radius:999px;padding:3px 11px;font-size:13px;font-weight:800;line-height:1.3}
+[class*="st-key-ch_panel"] .ch-sub .ch-chip.me{border-color:#ffb454;color:#ffd08a!important}
+[class*="st-key-ch_panel"] .ch-sub .ch-chip *{color:inherit!important}
+[class*="st-key-ch_panel"] .ch-hd,[class*="st-key-ch_panel"] .ch-hd *{color:#111!important}
+[class*="st-key-ch_panel"] .ch-m,[class*="st-key-ch_panel"] .ch-m .ch-b{color:#e8f1ec!important}[class*="st-key-ch_panel"] .ch-m b{color:#2ee6a0!important}[class*="st-key-ch_panel"] .ch-m small{color:#8aa093!important}
+[class*="st-key-ch_panel"] .ch-box{height:calc(min(76vh,560px) - 255px);display:flex;flex-direction:column-reverse;border:0;border-radius:0;background:#0a0d11}
 .st-key-ch_close{position:absolute!important;right:6px;top:4px;z-index:3;width:auto!important}
 .st-key-ch_close button{background:transparent!important;color:#111!important;border:0!important;font-weight:900!important;font-size:18px!important;padding:0 8px!important;min-height:0!important}
 .st-key-ch_close button p{color:#111!important;font-size:20px!important}
-.st-key-ch_panel [data-testid="stForm"]{border:0;padding:6px 10px 8px}
-.st-key-ch_panel .ch-m .ch-b{display:inline-block;background:#161d23;border-radius:4px;padding:6px 9px;margin-top:2px}
-.st-key-ch_panel .ch-me{text-align:right}.st-key-ch_panel .ch-me .ch-b{background:#2a2110;border:1px solid #6b4a10}
-.st-key-ch_panel .pc{margin:4px 0;padding:9px 10px 8px}.st-key-ch_panel .pc-g{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 8px;margin-bottom:8px}.st-key-ch_panel .pc-g b{font-size:12px}.st-key-ch_panel .pc-g span{font-size:9px}
+[class*="st-key-ch_panel"] [data-testid="stForm"]{border:0;padding:6px 10px 8px}
+[class*="st-key-ch_panel"] .ch-m .ch-b{display:inline-block;background:#161d23;border-radius:4px;padding:6px 9px;margin-top:2px}
+[class*="st-key-ch_panel"] .ch-me{text-align:right}[class*="st-key-ch_panel"] .ch-me .ch-b{background:#2a2110;border:1px solid #6b4a10}
+[class*="st-key-ch_panel"] .pc{margin:4px 0;padding:9px 10px 8px}[class*="st-key-ch_panel"] .pc-g{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 8px;margin-bottom:8px}[class*="st-key-ch_panel"] .pc-g b{font-size:12px}[class*="st-key-ch_panel"] .pc-g span{font-size:9px}
 @media (max-width:700px){
 .st-key-ch_dock{right:56px;top:8px}
-.st-key-ch_panel{top:56px;bottom:74px;right:8px;left:8px;width:auto!important;height:auto}
-.st-key-ch_panel .ch-box{height:calc(100vh - 56px - 74px - 215px)}}
+[class*="st-key-ch_panel"]{top:56px;bottom:74px;right:8px;left:8px;width:auto!important;height:auto}
+[class*="st-key-ch_panel"] .ch-box{height:calc(100vh - 56px - 74px - 215px)}}
+
+.st-key-ch_panel_x{height:min(90vh,660px)!important}
+.st-key-ch_panel_x .ch-box{height:max(70px,calc(min(90vh,660px) - 520px))!important}
+[class*="st-key-ch_panel"] [data-testid="stCheckbox"] label p{color:#e8f1ec!important;font-size:13.5px!important;font-weight:700!important}
+.st-key-ch_panel_x [data-testid="stCheckbox"] label{padding:3px 0}
+.st-key-ch_panel [data-testid="stForm"] input,.st-key-ch_panel_x [data-testid="stForm"] input{background:#161d23!important;color:#fff!important}
+.ch-pk-t{color:#ffd08a!important;font-weight:800;font-size:14px;padding-top:4px}
+.st-key-ch_pk_head{background:#2a1d08;border:1px solid #ffa31a;border-radius:6px;margin:6px 10px 4px;padding:4px 8px!important}
+.st-key-ch_pk_head [data-testid="stHorizontalBlock"]{align-items:center;gap:6px}
+.st-key-ch_pk_x button{background:#ffa31a!important;color:#111!important;border:0!important;font-weight:900!important;font-size:16px!important;min-height:30px!important;padding:0!important}
+.st-key-ch_pk_x button p{color:#111!important;font-weight:900!important;font-size:16px!important}
+[class*="st-key-ch_panel"] [data-testid^="stBaseButton-primary"]{background:#ffa31a!important;color:#111!important;border:0!important;font-weight:800!important;box-shadow:0 4px 14px -6px rgba(255,163,26,.7)}
+[class*="st-key-ch_panel"] [data-testid^="stBaseButton-primary"] p{color:#111!important;font-weight:800!important}
+[class*="st-key-ch_panel"] [data-testid^="stBaseButton-primary"]:disabled{background:#3a3226!important;box-shadow:none;opacity:1!important}
+[class*="st-key-ch_panel"] [data-testid^="stBaseButton-primary"]:disabled p{color:#8a7a5c!important}
+[class*="st-key-ch_panel"] [data-testid^="stBaseButton-secondary"]{background:#161d23!important;border:1px solid #ffa31a!important}
+[class*="st-key-ch_panel"] [data-testid^="stBaseButton-secondary"] p{color:#ffd08a!important;font-weight:800!important}
+[class*="st-key-ch_panel"] [data-testid="stVerticalBlockBorderWrapper"]{border-color:#3a3226!important;background:#0f1418}
+[class*="st-key-ch_panel"] [data-testid="stCheckbox"] [data-baseweb="checkbox"] span:first-child{border-color:#ffa31a!important}
 """
 
 
@@ -402,44 +421,50 @@ def _summary_now(data, nick, today):
 
 
 def _share_picker(data, nick, today):
-    """공유할 포지션을 직접 골라요. 고르지 않은 것은 올라가지 않아요."""
+    """공유할 포지션을 직접 골라요. 체크한 것만 올라가고, 하나도 안 고르면 전송 버튼이 꺼져 있어요."""
 
     summary = _summary_now(data, nick, today)
     lev, hold = summary.get("lev") or [], summary.get("holdings") or []
-    box = st.container(border=True)
+    picked_l, picked_s = [], []
 
-    if not lev and not hold:
-        box.caption("공유할 포지션이 없어요.")
+    with st.container(key="ch_pk_head"):
+        c0, cx = st.columns([6, 1])
+        c0.markdown('<div class="ch-pk-t">📎 보낼 포지션을 체크하세요</div>', unsafe_allow_html=True)
 
-        return
+        if cx.button("✕", key="ch_pk_x", help="포지션 고르기 닫고 채팅으로 돌아가기", use_container_width=True):
+            _close_picker()
+            st.rerun()
 
-    labels = {}
+    with st.container(height=150, border=True):
+        if not lev and not hold:
+            st.caption("보낼 수 있는 포지션이 없어요. (열린 롱·숏이나 보유 주식이 있어야 해요)")
 
-    for v in lev:
-        labels[("l", v["id"])] = f"{'📈 롱' if v['dir'] == 'long' else '📉 숏'} {v['lev']}x {v['name']} ({v['roe']:+.1f}%)"
+        for v in lev:
+            if st.checkbox(f"{'📈 롱' if v['dir'] == 'long' else '📉 숏'} {v['lev']}x {v['name']}  ({v['roe']:+.1f}%)", key=f"ch_pk_l_{v['id']}"):
+                picked_l.append(v["id"])
 
-    for h in hold:
-        labels[("s", h["code"])] = f"📦 {h['name']} ({h['pct']:+.1f}%)"
+        for h in hold:
+            if st.checkbox(f"📦 {h['name']}  ({h['pct']:+.1f}%)", key=f"ch_pk_s_{h['code']}"):
+                picked_s.append(h["code"])
 
-    picked = box.multiselect("공유할 포지션 고르기", list(labels), format_func=lambda k: labels[k], key="ch_pick", placeholder="눌러서 고르세요")
-    with_ret = box.checkbox("시즌 총 수익률도 같이 공유", value=False, key="ch_ret")
-    note = box.text_input("한마디 (선택)", max_chars=80, key="ch_note", placeholder="예: 비트 숏 잡았다")
-    c1, c2 = box.columns(2)
-
-    if c1.button("공유하기", key="ch_do_share", type="primary", disabled=not picked, use_container_width=True):
-        snap = _pos_snapshot(summary, [k[1] for k in picked if k[0] == "l"], [k[1] for k in picked if k[0] == "s"], with_ret)
-        problem = chat.post(nick, note, kind="pos", pos=snap)
+    n = len(picked_l) + len(picked_s)
+    with_ret = st.checkbox("시즌 총 수익률도 같이 보내기", value=False, key="ch_ret")
+    if st.button(f"📤 선택한 포지션 {n}개 전송" if n else "📤 포지션 전송 (위에서 먼저 체크하세요)", key="ch_do_share", type="primary", disabled=n == 0, use_container_width=True):
+        problem = chat.post(nick, "", kind="pos", pos=_pos_snapshot(summary, picked_l, picked_s, with_ret))
 
         if problem:
             st.toast(problem)
         else:
-            st.session_state["ch_share"] = False
-            st.session_state.pop("ch_pick", None)
+            _close_picker()
             st.rerun()
 
-    if c2.button("취소", key="ch_cancel_share", use_container_width=True):
-        st.session_state["ch_share"] = False
-        st.rerun()
+
+def _close_picker():
+    state = st.session_state
+    state["ch_share"] = False
+
+    for k in [k for k in state if str(k).startswith(("ch_pk_", "ch_ret"))]:
+        state.pop(k, None)
 
 
 def render_dock(data, nick, today):
@@ -463,7 +488,9 @@ def render_dock(data, nick, today):
     if not opened:
         return
 
-    with st.container(key="ch_panel"):
+    sharing = bool(state.get("ch_share"))
+
+    with st.container(key="ch_panel_x" if sharing else "ch_panel"):
         md('<div class="ch-hd"><span>라이브 채팅 <small>● LIVE · 1시간 지나면 자동 삭제</small></span></div>')
 
         with st.container(key="ch_close"):
@@ -471,18 +498,18 @@ def render_dock(data, nick, today):
 
         _chat_live()
 
-        if state.get("ch_share"):
+        if sharing:
             _share_picker(data, nick, today)
 
         with st.form("ch_form", clear_on_submit=True):
-            text = st.text_input("메시지", max_chars=chat.MAX_TEXT, placeholder="메시지... (200자)", label_visibility="collapsed")
-            c1, c2 = st.columns([1, 1])
-            send = c1.form_submit_button("전송", use_container_width=True, type="primary")
-            share = c2.form_submit_button("📤 포지션 고르기", use_container_width=True)
+            c1, c2 = st.columns([4, 1])
+            text = c1.text_input("메시지", max_chars=chat.MAX_TEXT, placeholder="메시지... (200자)", label_visibility="collapsed")
+            send = c2.form_submit_button("전송", use_container_width=True, type="primary")
+
+        if not sharing and st.button("📎 포지션 고르기", key="ch_open_share", use_container_width=True):
+            state["ch_share"] = True
+            st.rerun()
 
     if send:
         problem = chat.post(nick, text)
         st.toast(problem) if problem else st.rerun()
-    elif share:
-        state["ch_share"] = not state.get("ch_share")
-        st.rerun()
