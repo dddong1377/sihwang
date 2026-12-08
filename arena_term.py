@@ -276,7 +276,9 @@ def _events(state, up, down, names):
     return log
 
 
-_CHART = components.declare_component("arena_term_chart", path=str(Path(__file__).parent / "arena_term_chart"))
+_CHART_DIR = Path(__file__).parent / "arena_term_chart"
+# 폴더가 아직 안 올라왔으면 None → 예전 방식(서버가 그리는 차트)으로 대신 보여줘요
+_CHART = components.declare_component("arena_term_chart", path=str(_CHART_DIR)) if (_CHART_DIR / "index.html").exists() else None
 
 
 def _context(state, append=False):
@@ -472,6 +474,16 @@ def _chart_frag():
 
     if not c:
         st.caption("업비트 시세를 불러오지 못했어요.")
+
+        return
+
+    if _CHART is None:
+        seconds = c["seconds"]
+        leaders = [m for m, _ in c["rank"][:5]]
+        laggards = [m for m, _ in c["rank"][::-1][:3]]
+        others = [m for m, _ in c["rank"][5:-3][::7]][:30]
+        svg = line_chart_svg(c["hist"], seconds, leaders, laggards, others)
+        md(tt.wrap(tt.panel("01", "NANOTRADING 스캘핑 차트", svg, right=f"{state.get('tm_win') or '5분'} · 시작=0% · arena_term_chart 폴더를 올리면 더 부드러워져요", span=12)))
 
         return
 
