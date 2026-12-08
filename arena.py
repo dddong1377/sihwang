@@ -34,6 +34,8 @@ try:
     import arena_fix
     import arena_skins as skins
     import arena_shop_ui as shop
+    import arena_wallet as wallet
+    import arena_flags as flags
     import arena_prices
     import arena_official
     from weekly_market import fetch_cap_top
@@ -516,6 +518,10 @@ def rename_user(d, old_nick, new_nick):
     d["users"][new_key] = user
 
     if new_key != old_key:
+        for bucket in ("shop", "invest"):
+            if isinstance(d.get(bucket), dict) and old_key in d[bucket]:
+                d[bucket][new_key] = d[bucket].pop(old_key)
+
         for picks in d["picks"].values():
             if isinstance(picks, dict) and old_key in picks:
                 picks[new_key] = picks.pop(old_key)
@@ -532,6 +538,10 @@ def delete_user(d, nick):
         return "대상 참가자를 찾지 못했습니다."
 
     d["users"].pop(key)
+
+    for bucket in ("shop", "invest"):
+        if isinstance(d.get(bucket), dict):
+            d[bucket].pop(key, None)
 
     for picks in d["picks"].values():
         if isinstance(picks, dict):
@@ -1777,6 +1787,66 @@ def render_admin(data):
                 else:
                     state["arena_admin_msg"] = f"'{acc_target}' 계정을 삭제했습니다."
                     st.rerun()
+
+    st.divider()
+    st.markdown("#### 💰 계정 돈 넣기 · 빼기")
+
+    if users:
+        pay_nick = st.selectbox("대상 닉네임", users, key="arena_pay_nick")
+        pay_key = store.nick_key(pay_nick)
+        today_kst = now_kst()
+        acct = wallet.season_account(data, pay_key, today_kst.year, today_kst.month)
+        st.caption(f"{today_kst.month}월 시즌 잔고 **{wallet.won(acct['balance'])}** (이번 달 관리자 조정 합계 {wallet.won(acct['adjust'], sign=True)}) · 시즌이 바뀌는 1일에는 조정도 초기화돼요.")
+        pay_mode = st.radio("작업", ["➕ 넣기", "➖ 빼기"], horizontal=True, key="arena_pay_mode")
+        pay_amount = st.number_input("금액(원)", min_value=0, max_value=1_000_000_000, value=1_000_000, step=100_000, key="arena_pay_amt")
+        pay_note = st.text_input("메모 (선택)", max_chars=40, key="arena_pay_note")
+        delta = int(pay_amount) * (1 if pay_mode.startswith("➕") else -1)
+        after = acct["balance"] + delta
+        st.caption(f"적용 후 잔고 {wallet.won(after)}")
+
+        if st.button("적용", key="arena_pay_go", type="primary", disabled=pay_amount <= 0 or after < 0):
+            def mutate_pay(d):
+                entry = d["shop"].setdefault(pay_key, {})
+                entry.setdefault("adjust", []).append({
+                    "at": now_kst().isoformat(timespec="seconds"), "month": f"{today_kst.year:04d}-{today_kst.month:02d}", "amount": delta, "note": pay_note.strip(),
+                })
+                del entry["adjust"][:-200]
+
+            try:
+                store.update(mutate_pay)
+                state["arena_admin_msg"] = f"'{pay_nick}' 계정에 {wallet.won(delta, sign=True)} 반영했어요. (잔고 {wallet.won(after)})"
+                st.rerun()
+            except Exception as error:
+                st.error(f"저장 실패: {str(error)[:150]}")
+
+        if after < 0:
+            st.error("잔고가 0원 밑으로 내려가서 뺄 수 없어요.")
+
+        rows = ((data.get("shop") or {}).get(pay_key) or {}).get("adjust") or []
+
+        if rows:
+            st.caption("최근 조정 기록")
+            st.dataframe([{"시각": r.get("at", "")[:16].replace("T", " "), "금액": wallet.won(int(r.get("amount", 0)), sign=True), "메모": r.get("note", "")} for r in reversed(rows[-10:])], hide_index=True, use_container_width=True)
+
+    st.divider()
+    st.markdown("#### 🎛 기능 켜기 · 끄기")
+    st.caption("끈 기능은 참가자 화면에서 사라지고 서버에서도 막혀요. 다시 켜면 그대로 돌아와요. (기록은 지워지지 않아요)")
+    current = {fid: flags.on(data, fid) for fid in flags.IDS}
+    wanted = {}
+
+    for fid, label, hint in flags.FEATURES:
+        wanted[fid] = st.toggle(label, value=current[fid], key=f"arena_flag_{fid}", help=hint)
+
+    if wanted != current:
+        if st.button("기능 설정 저장", key="arena_flag_save", type="primary"):
+            try:
+                store.update(lambda d: flags.set_flags(d, wanted))
+                state["arena_admin_msg"] = "기능 설정을 저장했어요. " + (", ".join(label for fid, label, _ in flags.FEATURES if not wanted[fid]) + " 꺼짐" if not all(wanted.values()) else "모두 켜져 있어요.")
+                st.rerun()
+            except Exception as error:
+                st.error(f"저장 실패: {str(error)[:150]}")
+    else:
+        st.caption("변경한 내용이 없어요." if all(current.values()) else "꺼 둔 기능: " + ", ".join(label for fid, label, _ in flags.FEATURES if not current[fid]))
 
     st.divider()
 
