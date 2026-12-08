@@ -1036,10 +1036,26 @@ def _drag_trade(nick, code, name, ev, ticks, lev, amount, today):
     legs = ev.get("legs") if isinstance(ev.get("legs"), list) and ev.get("legs") else [{"dir": ev.get("dir"), "t0": ev.get("t0")}]
     legs = legs[:8]
     tick_map = {t: p for t, p in ticks}
+
+    def tick_at(t):
+        """시각 t 의 서버 기록 시세. 정확히 같은 시각이 없으면 ±3초 안에서 가장 가까운 기록을 써요."""
+
+        try:
+            t = int(t)
+        except (TypeError, ValueError):
+            return None
+
+        if t in tick_map:
+            return tick_map[t]
+
+        near = min(ticks, key=lambda row: abs(row[0] - t), default=None)
+
+        return near[1] if near and abs(near[0] - t) <= 3000 else None
+
     entries = []
 
     for leg in legs:
-        entry = tick_map.get(leg.get("t0")) if isinstance(leg, dict) else None
+        entry = tick_at(leg.get("t0")) if isinstance(leg, dict) else None
 
         if leg.get("dir") not in ("long", "short") or entry is None or now_ms - int(leg.get("t0") or 0) > 90 * 1000:
             return {**base, "text": "시세 기록을 찾지 못해 취소했어요", "tone": "lose"}
@@ -1048,7 +1064,7 @@ def _drag_trade(nick, code, name, ev, ticks, lev, amount, today):
 
     # 청산가 = 손을 뗀 순간(t1) 화면에 보였던 서버 기록 시세. 이후에 새로 조회한 값은 쓰지 않아요 (안 닿은 가격에 청산되는 문제 방지)
     t1 = ev.get("t1")
-    exit_price = tick_map.get(t1) if t1 is not None else None
+    exit_price = tick_at(t1) if t1 is not None else None
 
     if exit_price is None or abs(now_ms - int(t1 or 0)) > 90 * 1000:
         recent = [p for t, p in ticks if now_ms - t <= 30 * 1000]
@@ -1145,8 +1161,13 @@ def drag_live(nick, code, name, today):
     book, chg, src = None, None, ""
     fresh = inv.quote(code, strict=True) if (on or not candles) else None
 
-    if fresh and ticks and abs(fresh["price"] / ticks[-1][1] - 1) > 0.03:
-        fresh = None  # 직전 값에서 3% 넘게 튄 시세는 오류로 보고 버려요
+    rej_key = f"iv_rej_{code}"
+
+    if fresh and ticks and abs(fresh["price"] / ticks[-1][1] - 1) > 0.03 and state.get(rej_key, 0) < 3:
+        state[rej_key] = state.get(rej_key, 0) + 1
+        fresh = None  # 직전 값에서 3% 넘게 튄 시세는 오류로 보고 버려요 (3번 연속이면 진짜 급변으로 받아들여요)
+    elif fresh:
+        state[rej_key] = 0
 
     if fresh:
         now_ms = int(time.time() * 1000)

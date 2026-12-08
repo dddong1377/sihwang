@@ -319,6 +319,9 @@ def render_radar(data, nick, today):
 # ---------------------------------------------------------------- 채팅 (어느 화면에서나 위쪽에 뜨는 채팅방 상자)
 
 DOCK_CSS = """
+[data-stale="true"],[data-stale="true"] *{opacity:1!important;transition:none!important}
+[data-testid="stStatusWidget"]{display:none!important}
+[data-testid="stElementContainer"],[data-testid="stVerticalBlock"]{transition:none!important}
 .st-key-ch_dock{position:fixed!important;top:10px;right:64px;z-index:1000002;width:auto!important}
 .st-key-ch_dock button{background:#ffa31a!important;color:#111!important;border:0!important;border-radius:6px!important;font-weight:800!important;font-size:13px!important;padding:6px 12px!important;min-height:0!important;box-shadow:0 4px 14px -4px rgba(255,163,26,.7)}
 .st-key-ch_dock button p{color:#111!important;font-weight:800!important}
@@ -509,11 +512,12 @@ def render_bug_box(data, nick):
 
     import arena_flags
 
+    md(f"<style>{DOCK_CSS}</style>")   # 깜빡임 방지 CSS도 들어 있어서 제보함이 꺼져 있어도 항상 넣어요
+
     if not nick or not arena_flags.on(data, "reports"):
         return
 
     state = st.session_state
-    md(f"<style>{DOCK_CSS}</style>")
 
     with st.container(key="bug_dock"):
         st.button("🐞 오류 제보", key="bug_toggle", on_click=_toggle_bug)
