@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
+import arena_flags as flags
 import arena_global as glb
 import arena_index as ix
 import arena_invest as inv
@@ -421,6 +422,9 @@ def check_pending(nick, data, today, summary=None):
 def pending_form(nick, data, code, name, price):
     """예약 주문 입력: 매수 예약 · 손절/익절(매도) 예약 · 롱/숏 진입 예약."""
 
+    if not flags.on(data, "pending"):
+        return
+
     with st.expander("⏰ 예약 주문 (매수·손절·롱·숏)"):
         side_text = st.radio("구분", ["매수 예약", "매도 예약(손절·익절)", "📈 롱 진입 예약", "📉 숏 진입 예약"], horizontal=True, key=f"iv_ps_{code}")
         margin = "진입" in side_text
@@ -701,11 +705,13 @@ def _detail(data, nick, today, code, name, summary):
     max_qty = int(room // price) if price else 0
 
     md(ui.frag(ui.section("주문", "🧾")))
-    mode = st.radio("거래 방식", ["현물 (사고팔기)", "롱·숏 (레버리지)"], horizontal=True, key=f"iv_mode_{code}")
+    mode = st.radio("거래 방식", ["현물 (사고팔기)", "롱·숏 (레버리지)"] if flags.on(data, "margin") else ["현물 (사고팔기)"], horizontal=True, key=f"iv_mode_{code}")
 
     if mode.startswith("롱"):
         margin_form(nick, data, today, code, name, price, summary)
-        pending_form(nick, data, code, name, price)
+
+        if flags.on(data, "pending"):
+            pending_form(nick, data, code, name, price)
 
         return
 
@@ -1186,7 +1192,8 @@ def render_index(data, nick, today, summary):
         problem = _margin_open(nick, code, name, qty, lev, direction, today, rule if (rule["stop"] or rule["take"]) else None)
         _after(problem, f"{name} {label} 완료")
 
-    render_drag(nick, today, code, name, free)
+    if flags.on(data, "drag"):
+        render_drag(nick, today, code, name, free)
 
     with st.expander("⏰ 가격 예약 (이 가격에 닿으면 진입)"):
         trig_text = st.radio("조건", ["이 가격 이하가 되면", "이 가격 이상이 되면"], horizontal=True, key="iv_ixt")
@@ -1336,11 +1343,17 @@ def render_invest(data, nick, today):
             f" · 청산 손익 {wallet.short_won(summary['lev_realized'], sign=True)} (총 자산에 포함돼 있어요)"
         )
 
-    tab_find, tab_ix, tab_have, tab_log = st.tabs(["🔎 종목 찾기", "⚡ 지수·코인 선물", "📦 내 보유", "🧾 주문 내역"])
+    show_ix = flags.on(data, "index")
+    tab_find, *rest = st.tabs(["🔎 종목 찾기"] + (["⚡ 지수·코인 선물"] if show_ix else []) + ["📦 내 보유", "🧾 주문 내역"])
+    tab_ix = rest.pop(0) if show_ix else None
+    tab_have, tab_log = rest
 
     with tab_find:
         text = st.text_input("종목 이름 또는 6자리 코드", key="iv_query", placeholder="예: 삼성전자 · 005930")
         results = cached_search(text.strip()) if text.strip() else []
+
+        if not flags.on(data, "overseas"):
+            results = [r for r in results if not glb.is_symbol(r[0])]
 
         if text.strip() and not results:
             st.warning("종목을 찾지 못했어요. 이름을 바꾸거나 6자리 코드로 입력해 보세요.")
@@ -1354,8 +1367,9 @@ def render_invest(data, nick, today):
         else:
             st.caption("종목을 검색하면 현재가·최근 상승률·뉴스·공시를 보고 바로 사고팔 수 있어요.")
 
-    with tab_ix:
-        render_index(data, nick, today, summary)
+    if tab_ix is not None:
+        with tab_ix:
+            render_index(data, nick, today, summary)
 
     with tab_have:
         _holdings(data, nick, today, summary)
