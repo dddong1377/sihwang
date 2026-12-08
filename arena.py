@@ -1609,6 +1609,51 @@ def render_mystats(data, nick):
 # 탭 4: 관리자 (우승 상품 · PIN 초기화)
 # ===============================================================
 
+def _render_reports_admin(data):
+    """관리자: 사용자 오류 제보함."""
+
+    import json
+
+    import arena_reports as rep
+
+    rows = (data.get("reports") or [])[::-1]
+    open_n = sum(1 for r in rows if r.get("state") != "done")
+    st.subheader(f"🐞 오류 제보함 ({open_n}건 대기 / 전체 {len(rows)}건)")
+
+    if not rows:
+        st.caption("아직 들어온 제보가 없어요.")
+
+        return
+
+    view = st.radio("보기", ["대기", "처리됨", "전체"], horizontal=True, key="arena_rep_view")
+    shown = [r for r in rows if view == "전체" or (view == "대기") == (r.get("state") != "done")]
+
+    for r in shown[:60]:
+        with st.expander(f"{'✅' if r.get('state') == 'done' else '⏳'} {r.get('at', '')} · {r.get('nick', '')} · {r.get('cat', '')}"):
+            st.write(r.get("text", ""))
+
+            if r.get("diag"):
+                st.caption("첨부된 진단 정보")
+                st.code(json.dumps(r["diag"], ensure_ascii=False, indent=1)[:1500], language="json")
+
+            c1, c2 = st.columns(2)
+            done = r.get("state") == "done"
+
+            if c1.button("다시 대기로" if done else "처리 완료", key=f"arena_rep_s_{r['id']}"):
+                store.update(lambda d, rid=r["id"], v=("open" if done else "done"): rep.set_state(d, rid, v))
+                st.rerun()
+
+            if c2.button("삭제", key=f"arena_rep_d_{r['id']}"):
+                store.update(lambda d, rid=r["id"]: rep.remove(d, rid))
+                st.rerun()
+
+    st.download_button("제보 전체 내려받기 (JSON)", json.dumps(rows, ensure_ascii=False, indent=1), "reports.json", "application/json", key="arena_rep_dl")
+
+    if any(r.get("state") == "done" for r in rows) and st.button("처리된 제보 모두 삭제", key="arena_rep_clear"):
+        store.update(rep.clear_done)
+        st.rerun()
+
+
 def render_admin(data):
     state = st.session_state
     expected = secret("admin_password")
@@ -1860,6 +1905,9 @@ def render_admin(data):
             st.rerun()
     except Exception:
         pass
+
+    st.divider()
+    _render_reports_admin(data)
 
     st.divider()
 
