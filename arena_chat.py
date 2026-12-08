@@ -18,7 +18,7 @@ GAP = 1.5
 
 @st.cache_resource
 def _room():
-    return {"lock": threading.Lock(), "msgs": [], "last": {}}
+    return {"lock": threading.Lock(), "msgs": [], "last": {}, "seen": {}}
 
 
 def _prune(room, now):
@@ -70,3 +70,32 @@ def remove(mid):
 
     with room["lock"]:
         room["msgs"][:] = [m for m in room["msgs"] if m["id"] != mid]
+
+
+ONLINE_SECONDS = 180
+
+
+def touch(nick):
+    """지금 이 닉네임이 접속해 있다고 표시해요."""
+
+    room = _room()
+
+    with room["lock"]:
+        now = time.time()
+        room["seen"][str(nick)] = now
+
+        for k in [k for k, t in room["seen"].items() if now - t > ONLINE_SECONDS * 3]:
+            room["seen"].pop(k, None)
+
+
+def online():
+    room, now = _room(), time.time()
+
+    with room["lock"]:
+        return sum(1 for t in room["seen"].values() if now - t <= ONLINE_SECONDS)
+
+
+def unread(since, me):
+    """since(시각) 이후에 다른 사람이 쓴 글 수."""
+
+    return sum(1 for m in recent(MAX_MSGS) if m["t"] > since and m["nick"] != me)

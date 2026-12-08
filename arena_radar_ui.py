@@ -315,74 +315,124 @@ def render_radar(data, nick, today):
             st.info("로그인하면 가격 알림을 쓸 수 있어요.")
 
 
-# ---------------------------------------------------------------- 채팅
+# ---------------------------------------------------------------- 채팅 (어느 화면에서나 위쪽에 뜨는 채팅방 상자)
+
+DOCK_CSS = """
+.st-key-ch_dock{position:fixed!important;top:10px;right:64px;z-index:1000002;width:auto!important}
+.st-key-ch_dock button{background:#ffa31a!important;color:#111!important;border:0!important;border-radius:6px!important;font-weight:800!important;font-size:13px!important;padding:6px 12px!important;min-height:0!important;box-shadow:0 4px 14px -4px rgba(255,163,26,.7)}
+.st-key-ch_dock button p{color:#111!important;font-weight:800!important}
+.st-key-ch_panel{position:fixed!important;right:14px;bottom:14px;width:min(390px,calc(100vw - 28px))!important;height:min(76vh,560px);z-index:1000001;background:#0a0d11;border:1px solid #ffa31a;border-radius:6px;box-shadow:0 18px 50px -10px #000;overflow:hidden;padding:0!important;gap:0!important}
+.st-key-ch_panel [data-testid="stVerticalBlock"]{gap:.35rem}
+.st-key-ch_panel .ch-hd{background:#ffa31a;color:#111;font-weight:800;padding:9px 12px;font-size:14px;display:flex;justify-content:space-between;align-items:center}
+.st-key-ch_panel .ch-hd small{font-weight:700;opacity:.8}
+.st-key-ch_panel .ch-sub{padding:5px 12px;font-size:11.5px;color:#9db0a5;border-bottom:1px solid #1b242b}.st-key-ch_panel .ch-sub b{color:#2ee6a0}
+.st-key-ch_panel .ch-box{height:calc(min(76vh,560px) - 215px);display:flex;flex-direction:column-reverse;border:0;border-radius:0;background:#0a0d11}
+.st-key-ch_close{position:absolute!important;right:6px;top:4px;z-index:3;width:auto!important}
+.st-key-ch_close button{background:transparent!important;color:#111!important;border:0!important;font-weight:900!important;font-size:18px!important;padding:0 8px!important;min-height:0!important}
+.st-key-ch_close button p{color:#111!important;font-size:20px!important}
+.st-key-ch_panel [data-testid="stForm"]{border:0;padding:6px 10px 8px}
+.st-key-ch_panel .ch-m .ch-b{display:inline-block;background:#161d23;border-radius:4px;padding:6px 9px;margin-top:2px}
+.st-key-ch_panel .ch-me{text-align:right}.st-key-ch_panel .ch-me .ch-b{background:#2a2110;border:1px solid #6b4a10}
+.st-key-ch_panel .pc{margin:4px 0;padding:9px 10px 8px}.st-key-ch_panel .pc-g{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 8px;margin-bottom:8px}.st-key-ch_panel .pc-g b{font-size:12px}.st-key-ch_panel .pc-g span{font-size:9px}
+@media (max-width:700px){
+.st-key-ch_dock{right:56px;top:8px}
+.st-key-ch_panel{top:56px;bottom:74px;right:8px;left:8px;width:auto!important;height:auto}
+.st-key-ch_panel .ch-box{height:calc(100vh - 56px - 74px - 215px)}}
+"""
 
 
 def _pos_snapshot(summary):
     """내 포지션을 서버가 직접 계산해서 만들어요 (화면에서 값을 보내지 않아요)."""
 
-    lev = [{"name": str(v["name"])[:10], "dir": v["dir"], "lev": v["lev"], "entry": v["entry"], "roe": round(v["roe"], 1), "pnl": round(v["pnl"])} for v in (summary.get("lev") or [])[:6]]
-    stk = [{"name": str(h["name"])[:10], "pct": round(h["pct"], 1)} for h in (summary.get("holdings") or [])[:4]]
+    lev = [{"name": str(v["name"])[:12], "dir": v["dir"], "lev": v["lev"], "entry": round(v["entry"], 4), "roe": round(v["roe"], 1), "pnl": round(v["pnl"]),
+            "liq": round(v.get("liq") or 0, 4), "margin": round(v.get("margin") or 0), "price": round(v.get("price") or 0, 4)} for v in (summary.get("lev") or [])[:4]]
+    stk = [{"name": str(h["name"])[:12], "pct": round(h["pct"], 1), "pnl": round(h.get("pnl", 0))} for h in (summary.get("holdings") or [])[:3]]
 
     return {"lev": lev, "stock": stk, "ret": round(summary.get("ret", 0), 2)} if (lev or stk) else None
 
 
-def _msg_html(m):
+def _msg_html(m, me=""):
     when = datetime.datetime.fromtimestamp(m["t"], KST).strftime("%H:%M")
-    head = f'<b>{ui.esc(m["nick"])}</b>'
+    mine = " ch-me" if m["nick"] == me else ""
+    head = f'<b>{ui.esc(m["nick"])}</b><small>{when}</small><br>'
 
     if m["kind"] != "pos":
-        return f'<div class="ch-m">{head}{ui.esc(m["text"])}<small>{when}</small></div>'
+        return f'<div class="ch-m{mine}">{head}<span class="ch-b">{ui.esc(m["text"])}</span></div>'
 
     pos = m["pos"] or {}
-    lines = []
+    cards = [iv.position_card(v["name"], v["dir"], v["lev"], v["entry"], v["roe"], v["pnl"], v.get("liq"), v.get("margin"), v.get("price")) for v in pos.get("lev", [])]
+    cards += [iv.position_card(h["name"], "long", 1, 0, h["pct"], h.get("pnl"), spot=True) for h in pos.get("stock", [])]
+    extra = f'<span class="ch-b">{ui.esc(m["text"])}</span>' if m.get("text") else ""
+    note = f'<div style="font-size:10.5px;color:#ffb454;margin:2px 0">📤 내 포지션 공유 · 시즌 수익률 {pos.get("ret", 0):+.2f}% (공유한 시점)</div>'
 
-    for v in pos.get("lev", []):
-        tone = "up" if v["roe"] >= 0 else "dn"
-        lines.append(f'<div class="l">{"📈 롱" if v["dir"] == "long" else "📉 숏"} {v["lev"]}x {ui.esc(v["name"])} · 진입 {v["entry"]:,.2f} · <span class="{tone}">{v["roe"]:+.1f}%</span></div>')
-
-    for h in pos.get("stock", []):
-        tone = "up" if h["pct"] >= 0 else "dn"
-        lines.append(f'<div class="l">📦 {ui.esc(h["name"])} · <span class="{tone}">{h["pct"]:+.1f}%</span></div>')
-
-    return f'<div class="ch-m">{head}<small>{when}</small><div class="ch-pos"><div class="h">📤 내 포지션 공유 · 시즌 수익률 {pos.get("ret", 0):+.2f}% (공유한 시점)</div>{"".join(lines)}</div></div>'
+    return f'<div class="ch-m{mine}">{head}{note}{"".join(cards)}{extra}</div>'
 
 
 def _chat_list():
-    msgs = chat.recent(60)
-    body = "".join(_msg_html(m) for m in msgs) or '<div class="ch-m" style="color:#6b7f73">아직 대화가 없어요. 첫 글을 남겨 보세요!</div>'
-    md(f'<div class="ch-box">{body}</div>')
+    """메시지 목록 (열려 있는 동안 3초마다 다시 그려요)."""
+
+    me = st.session_state.get("arena_nick") or st.session_state.get("ch_me") or ""
+    chat.touch(me) if me else None
+    msgs = chat.recent(40)
+    body = "".join(_msg_html(m, me) for m in reversed(msgs)) or '<div class="ch-m" style="color:#6b7f73">아직 대화가 없어요. 첫 글을 남겨 보세요!</div>'
+    md(f'<div class="ch-sub">접속 <b>{chat.online()}</b>명 · 나: <b>{ui.esc(me)}</b></div><div class="ch-box">{body}</div>')
+    st.session_state["ch_seen_t"] = time.time()
 
 
 _chat_live = iv._live_fragment(_chat_list, 3)
 
 
-def render_chat(data, nick, today, summary):
-    md(f"<style>{CSS}</style>")
+def _toggle_chat():
+    st.session_state["ch_open"] = not st.session_state.get("ch_open")
+    st.session_state["ch_seen_t"] = time.time()
 
-    if not nick:
-        st.info("로그인하면 채팅에 참여할 수 있어요.")
 
+def _summary_now(data, nick, today):
+    key = store.nick_key(nick)
+    codes = inv.codes_of(data, key, inv.month_text(today.year, today.month))
+
+    return inv.summary(data, key, today.year, today.month, iv.live_prices(codes).get)
+
+
+def render_dock(data, nick, today):
+    """어느 탭에서나 위쪽에 '채팅방' 상자가 떠 있고, 누르면 채팅창이 열려요."""
+
+    import arena_flags
+
+    if not nick or not arena_flags.on(data, "chat"):
         return
 
-    st.caption("글은 **1시간이 지나면 자동으로 지워져요.** 저장소를 쓰지 않아서 부하도 없어요. 앱이 다시 시작되면 대화가 비워져요.")
-    live = st.toggle("실시간으로 보기 (3초마다 갱신)", key="ch_live")
+    state = st.session_state
+    state["ch_me"] = nick
+    md(f"<style>{iv.CSS}{CSS}{DOCK_CSS}</style>")
+    chat.touch(nick)
+    opened = bool(state.get("ch_open"))
+    new = 0 if opened else chat.unread(state.get("ch_seen_t", time.time()), nick)
 
-    if live:
+    with st.container(key="ch_dock"):
+        st.button(f"💬 채팅방 ● {chat.online()}명" + (f"  🔴{new}" if new else ""), key="ch_toggle", on_click=_toggle_chat)
+
+    if not opened:
+        return
+
+    with st.container(key="ch_panel"):
+        md('<div class="ch-hd"><span>라이브 채팅 <small>● LIVE · 1시간 지나면 자동 삭제</small></span></div>')
+
+        with st.container(key="ch_close"):
+            st.button("—", key="ch_close_btn", on_click=_toggle_chat)
+
         _chat_live()
-    else:
-        _chat_list()
-        st.button("🔄 새 글 불러오기", key="ch_reload")
 
-    with st.form("ch_form", clear_on_submit=True):
-        text = st.text_input("메시지", max_chars=chat.MAX_TEXT, placeholder="200자까지 · 예: 비트 숏 잡았다", label_visibility="collapsed")
-        c1, c2 = st.columns(2)
-        send = c1.form_submit_button("보내기", use_container_width=True, type="primary")
-        share = c2.form_submit_button("📤 내 포지션 공유", use_container_width=True)
+        with st.form("ch_form", clear_on_submit=True):
+            text = st.text_input("메시지", max_chars=chat.MAX_TEXT, placeholder="메시지... (200자)", label_visibility="collapsed")
+            c1, c2 = st.columns([1, 1])
+            send = c1.form_submit_button("전송", use_container_width=True, type="primary")
+            share = c2.form_submit_button("📤 내 포지션", use_container_width=True)
 
     if send:
         problem = chat.post(nick, text)
-        st.warning(problem) if problem else st.rerun()
+        st.toast(problem) if problem else st.rerun()
     elif share:
-        problem = chat.post(nick, text, kind="pos", pos=_pos_snapshot(summary))
-        st.warning(problem) if problem else st.rerun()
+        snap = _pos_snapshot(_summary_now(data, nick, today))
+        problem = chat.post(nick, text, kind="pos", pos=snap)
+        st.toast(problem) if problem else st.rerun()

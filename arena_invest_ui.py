@@ -55,6 +55,19 @@ HUD_CSS = """
 .hud-pos .r>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hud-pos .l{color:#2ee6a0}.hud-pos .s{color:#ff5d73}.hud-pos .v{text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
 .ar-ixc{font-family:"JetBrains Mono",Consolas,monospace;background:#06090c !important;border-radius:8px !important}
 .ar-ixc .p{font-size:17px}
+.hud-sec{margin:8px 0 4px;font-family:"JetBrains Mono",Consolas,monospace;font-size:11px;letter-spacing:.16em;color:#79917f;font-weight:700}.hud-sec b{color:#2ee6a0}
+.pc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin:4px 0 12px}
+.pc{background:linear-gradient(160deg,#10151a,#0a0d11);border:1px solid #232c34;border-radius:12px;padding:12px 12px 10px;font-family:"JetBrains Mono",Consolas,monospace;color:#d6e6dc;box-shadow:0 8px 22px -14px #000}
+.pc.dg{border-color:#7a2633;box-shadow:0 0 18px -8px #ff5d73}
+.pc-h{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:8px}.pc-n{font-size:14px;font-weight:800;color:#f2f6f3;margin-right:2px}
+.pc-b{font-size:10px;font-weight:800;letter-spacing:.06em;padding:2px 6px;border-radius:4px;background:#1b242b;color:#9db0a5}
+.pc-b.lg{background:rgba(46,230,160,.16);color:#2ee6a0}.pc-b.sh{background:rgba(255,93,115,.16);color:#ff5d73}.pc-b.sp{background:rgba(255,180,84,.16);color:#ffb454}
+.pc-b.st{margin-left:auto}.pc-b.st.danger{background:#ff5d73;color:#1a0509}.pc-b.st.profit{background:rgba(46,230,160,.2);color:#2ee6a0}.pc-b.st.active{background:#1b242b;color:#9db0a5}
+.pc-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin-bottom:10px}
+.pc-g span{display:block;font-size:9.5px;letter-spacing:.12em;color:#6b7f73;font-weight:700}.pc-g b{font-size:14px;font-variant-numeric:tabular-nums;color:#e4efe8}
+.pc-bar{position:relative;height:8px;border-radius:4px;background:#161d23;overflow:visible}.pc-bar i{position:absolute;top:0;bottom:0}
+.pc-bar i.z{width:2px;background:#4a5a52;top:-3px;bottom:-3px}.pc-bar i.m{width:3px;background:#fff;box-shadow:0 0 6px #fff;top:-3px;bottom:-3px;border-radius:2px}
+.pc-l{display:flex;justify-content:space-between;font-size:9px;color:#5f7168;margin-top:5px;letter-spacing:.08em}
 @media (max-width:560px){.hud-top .big{font-size:28px}.hud-pos .r{grid-template-columns:70px 1fr 64px}}
 """
 CSS = CSS + HUD_CSS
@@ -933,29 +946,61 @@ def hud_top(summary, today):
     )
 
 
-def hud_positions(data, key, month, prices):
-    """열려 있는 롱·숏을 청산가 ─ 진입가 ─ 현재가 막대로 보여줘요."""
+ROE_MIN, ROE_MAX = -90.0, 100.0   # 막대 범위: 청산(-90%) ~ +100%
 
-    rows = []
+
+def position_card(name, direction, lev, entry, roe, pnl, liq=None, margin=None, price=None, spot=False):
+    """포지션 한 장짜리 카드 (내 포지션 목록·채팅 공유에서 같이 써요). roe = 증거금 대비 수익률(%), 현물이면 spot=True."""
+
+    win = pnl >= 0 if pnl is not None else roe >= 0
+    zero = (0 - ROE_MIN) / (ROE_MAX - ROE_MIN) * 100
+    pos = min(max((roe - ROE_MIN) / (ROE_MAX - ROE_MIN) * 100, 0), 100)
+    left, width = (zero, pos - zero) if pos >= zero else (pos, zero - pos)
+    col = "#2ee6a0" if win else "#ff5d73"
+    danger = (not spot) and roe <= -60
+    status = "DANGER" if danger else ("PROFIT" if roe >= 0 else "ACTIVE")
+    side = "SPOT" if spot else ("LONG" if direction == "long" else "SHORT")
+    side_cls = "sp" if spot else ("lg" if direction == "long" else "sh")
+    badge2 = "" if spot else f'<span class="pc-b {side_cls}">{side} {lev}x</span>'
+    badge1 = f'<span class="pc-b sp">SPOT</span>' if spot else ""
+    stats = [("손익", f'<b style="color:{col}">{wallet.short_won(pnl, sign=True)}</b>' if pnl is not None else "-"), ("수익률", f'<b style="color:{col}">{roe:+.1f}%</b>')]
+
+    if not spot:
+        stats += [("진입가", f"<b>{entry:,.2f}</b>")]
+
+        if liq:
+            stats += [("청산가", f"<b>{liq:,.2f}</b>")]
+
+        if price:
+            stats += [("현재가", f"<b>{price:,.2f}</b>")]
+
+        if margin:
+            stats += [("증거금", f"<b>{wallet.short_won(margin)}</b>")]
+
+    cells = "".join(f'<div><span>{k}</span>{v}</div>' for k, v in stats)
+
+    return (
+        f'<div class="pc {"dg" if danger else ""}"><div class="pc-h"><span class="pc-n">{ui.esc(str(name)[:12])}</span>{badge1}{badge2}'
+        f'<span class="pc-b st {status.lower()}">{status}</span></div>'
+        f'<div class="pc-g">{cells}</div>'
+        f'<div class="pc-bar"><i class="z" style="left:{zero:.1f}%"></i><i class="f" style="left:{left:.1f}%;width:{max(width, .8):.1f}%;background:{col}"></i><i class="m" style="left:{pos:.1f}%"></i></div>'
+        f'<div class="pc-l"><span>청산 {ROE_MIN:.0f}%</span><span>START</span><span>+{ROE_MAX:.0f}%</span></div></div>'
+    )
+
+
+def hud_positions(data, key, month, prices):
+    """열려 있는 롱·숏을 카드로 보여줘요."""
+
+    cards = []
 
     for p in mg.open_of(data, key, month)[:8]:
         v = mg.view(p, prices.get(p["code"]))
-        lo, hi = sorted((v["liq"], p["entry"] * (2 - v["liq"] / p["entry"])))
-        span = (hi - lo) or 1.0
-        pos = min(max((v["price"] - lo) / span, 0), 1) * 100
-        mid = (p["entry"] - lo) / span * 100
-        left, width = (mid, pos - mid) if pos >= mid else (pos, mid - pos)
-        win = v["pnl"] >= 0
-        rows.append(
-            f'<div class="r"><span class="{"l" if p["dir"] == "long" else "s"}">{"L" if p["dir"] == "long" else "S"} {p["lev"]}x {ui.esc(str(p.get("name", ""))[:6])}</span>'
-            f'<div class="bar"><i style="left:{left:.1f}%;width:{max(width, .8):.1f}%;background:{"#2ee6a0" if win else "#ff5d73"}"></i><u style="left:{pos:.1f}%"></u></div>'
-            f'<span class="v" style="color:{"#2ee6a0" if win else "#ff5d73"}">{v["roe"]:+.1f}%</span></div>'
-        )
+        cards.append(position_card(p.get("name", ""), p["dir"], p["lev"], p["entry"], v["roe"], v["pnl"], v["liq"], p["margin"], v["price"]))
 
-    if not rows:
+    if not cards:
         return ""
 
-    return '<div class="hud-pos"><div class="h">POSITIONS · 청산가 ◂ 진입 ▸ 현재가</div>' + "".join(rows) + "</div>"
+    return '<div class="hud-sec"><b>▍</b>OPEN POSITIONS</div><div class="pc-grid">' + "".join(cards) + "</div>"
 
 
 def _set_margin(percent):
@@ -1451,13 +1496,12 @@ def render_invest(data, nick, today):
             f" · 청산 손익 {wallet.short_won(summary['lev_realized'], sign=True)} (총 자산에 포함돼 있어요)"
         )
 
-    show_ix, show_rd, show_ch = flags.on(data, "index"), flags.on(data, "radar"), flags.on(data, "chat")
-    labels = ["🔎 종목 찾기"] + (["⚡ 지수·코인 선물"] if show_ix else []) + (["📡 시장 레이더"] if show_rd else []) + ["📦 내 보유", "🧾 주문 내역"] + (["💬 채팅"] if show_ch else [])
+    show_ix, show_rd = flags.on(data, "index"), flags.on(data, "radar")
+    labels = ["🔎 종목 찾기"] + (["⚡ 지수·코인 선물"] if show_ix else []) + (["📡 시장 레이더"] if show_rd else []) + ["📦 내 보유", "🧾 주문 내역"]
     tab_find, *rest = st.tabs(labels)
     tab_ix = rest.pop(0) if show_ix else None
     tab_rd = rest.pop(0) if show_rd else None
     tab_have, tab_log = rest.pop(0), rest.pop(0)
-    tab_ch = rest.pop(0) if show_ch else None
 
     with tab_find:
         text = st.text_input("종목 이름 또는 6자리 코드", key="iv_query", placeholder="예: 삼성전자 · 005930")
@@ -1493,12 +1537,6 @@ def render_invest(data, nick, today):
 
     with tab_log:
         _history(data, nick, today, summary)
-
-    if tab_ch is not None:
-        with tab_ch:
-            import arena_radar_ui
-
-            arena_radar_ui.render_chat(data, nick, today, summary)
 
     st.caption(
         "가상 투자예요. 수수료·세금은 없고, 체결가는 누르는 순간 네이버 금융 현재가(마감 후엔 종가)예요. "
