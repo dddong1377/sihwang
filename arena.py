@@ -1940,6 +1940,13 @@ def main():
 
     nick = render_account(data)
 
+    try:
+        import arena_radar_ui
+
+        arena_radar_ui.render_dock(data, nick, now.date() if hasattr(now, "date") else datetime.date.today())
+    except Exception:
+        pass
+
     if judge_error:
         st.warning(judge_error)
 
