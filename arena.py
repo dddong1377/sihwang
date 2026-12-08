@@ -1848,6 +1848,19 @@ def render_admin(data):
     else:
         st.caption("변경한 내용이 없어요." if all(current.values()) else "꺼 둔 기능: " + ", ".join(label for fid, label, _ in flags.FEATURES if not current[fid]))
 
+    try:
+        import arena_chat
+
+        msgs = arena_chat.recent(300)
+        st.caption(f"💬 채팅에 지금 {len(msgs)}개의 글이 있어요. (1시간이 지나면 자동으로 지워져요)")
+
+        if msgs and st.button("채팅 전부 비우기", key="arena_chat_clear"):
+            arena_chat.clear()
+            state["arena_admin_msg"] = "채팅을 모두 비웠어요."
+            st.rerun()
+    except Exception:
+        pass
+
     st.divider()
 
     # 판정 점검 · 수정 도구 (종가 확인 / 다시 판정 / 등락률 직접 입력)
