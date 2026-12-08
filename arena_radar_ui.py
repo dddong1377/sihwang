@@ -325,7 +325,12 @@ DOCK_CSS = """
 .st-key-ch_panel [data-testid="stVerticalBlock"]{gap:.35rem}
 .st-key-ch_panel .ch-hd{background:#ffa31a;color:#111;font-weight:800;padding:9px 12px;font-size:14px;display:flex;justify-content:space-between;align-items:center}
 .st-key-ch_panel .ch-hd small{font-weight:700;opacity:.8}
-.st-key-ch_panel .ch-sub{padding:5px 12px;font-size:11.5px;color:#9db0a5;border-bottom:1px solid #1b242b}.st-key-ch_panel .ch-sub b{color:#2ee6a0}
+.st-key-ch_panel .ch-sub{background:#10161b!important;padding:8px 12px;border-bottom:1px solid #2a3b33;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.st-key-ch_panel .ch-sub .ch-chip{background:#0a0d11!important;border:1px solid #2ee6a0;color:#2ee6a0!important;border-radius:999px;padding:3px 11px;font-size:13px;font-weight:800;line-height:1.3}
+.st-key-ch_panel .ch-sub .ch-chip.me{border-color:#ffb454;color:#ffd08a!important}
+.st-key-ch_panel .ch-sub .ch-chip *{color:inherit!important}
+.st-key-ch_panel .ch-hd,.st-key-ch_panel .ch-hd *{color:#111!important}
+.st-key-ch_panel .ch-m,.st-key-ch_panel .ch-m .ch-b{color:#e8f1ec!important}.st-key-ch_panel .ch-m b{color:#2ee6a0!important}.st-key-ch_panel .ch-m small{color:#8aa093!important}
 .st-key-ch_panel .ch-box{height:calc(min(76vh,560px) - 215px);display:flex;flex-direction:column-reverse;border:0;border-radius:0;background:#0a0d11}
 .st-key-ch_close{position:absolute!important;right:6px;top:4px;z-index:3;width:auto!important}
 .st-key-ch_close button{background:transparent!important;color:#111!important;border:0!important;font-weight:900!important;font-size:18px!important;padding:0 8px!important;min-height:0!important}
@@ -375,7 +380,7 @@ def _chat_list():
     chat.touch(me) if me else None
     msgs = chat.recent(40)
     body = "".join(_msg_html(m, me) for m in reversed(msgs)) or '<div class="ch-m" style="color:#6b7f73">아직 대화가 없어요. 첫 글을 남겨 보세요!</div>'
-    md(f'<div class="ch-sub">접속 <b>{chat.online()}</b>명 · 나: <b>{ui.esc(me)}</b></div><div class="ch-box">{body}</div>')
+    md(f'<div class="ch-sub"><span class="ch-chip">● 접속 {chat.online()}명</span><span class="ch-chip me">나: {ui.esc(me)}</span></div><div class="ch-box">{body}</div>')
     st.session_state["ch_seen_t"] = time.time()
 
 
