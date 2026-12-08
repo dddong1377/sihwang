@@ -250,6 +250,43 @@ def apply_order(data, key, year, month, order, now_text):
 MAX_PENDING = 20
 
 
+MAX_ALERTS = 20
+
+
+def alerts_of(data, key):
+    return list((((data.get("invest") or {}).get(key) or {}).get("alerts")) or [])
+
+
+def add_alert(data, key, code, name, trigger, price, now_text):
+    """가격 알림: trigger 'ge'(이 가격 이상) / 'le'(이 가격 이하). 문제가 있으면 안내 문구."""
+
+    code, price = str(code or ""), float(price or 0)
+
+    if not (re.fullmatch(r"\d{6}", code) or glb.is_symbol(code) or ix.is_index(code)) or trigger not in ("ge", "le") or price <= 0:
+        return "알림 내용이 올바르지 않아요."
+
+    if not data["users"].get(key):
+        return "회원 정보를 찾지 못했습니다."
+
+    rows = data.setdefault("invest", {}).setdefault(key, {}).setdefault("alerts", [])
+
+    if len(rows) >= MAX_ALERTS:
+        return f"알림은 최대 {MAX_ALERTS}개까지예요."
+
+    rows.append({"id": uuid.uuid4().hex[:8], "code": code, "name": str(name or code)[:30], "trigger": trigger, "price": price, "at": now_text})
+
+    return ""
+
+
+def remove_alert(data, key, aid):
+    rows = ((data.get("invest") or {}).get(key) or {}).get("alerts")
+
+    if rows is not None:
+        rows[:] = [a for a in rows if a.get("id") != aid]
+
+    return ""
+
+
 def pending_of(data, key):
     return list((((data.get("invest") or {}).get(key) or {}).get("pending")) or [])
 

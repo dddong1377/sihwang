@@ -237,6 +237,16 @@ def render_alerts(nick, data, summary, today):
     """손절·익절 규칙에 걸린 종목을 알리고, '자동 청산'을 켜 둔 종목은 바로 팔아요. 한 번 팔면 새로고침합니다."""
 
     key = store.nick_key(nick)
+
+    if flags.on(data, "radar"):
+        try:
+            import arena_radar_ui
+
+            if arena_radar_ui.check_alerts(nick, data):
+                st.rerun()
+        except Exception:
+            pass
+
     check_pending(nick, data, today, summary)
     hits = inv.breaches(summary["holdings"], inv.rules_of(data, key))
     sold = False
@@ -957,14 +967,14 @@ def cached_candles(code):
     return glb.intraday_candles(code)
 
 
-def _live_fragment(func):
-    """1초마다 스스로 다시 그리는 조각 (지원하지 않는 버전이면 일반 함수)."""
+def _live_fragment(func, every=1):
+    """몇 초마다 스스로 다시 그리는 조각 (지원하지 않는 버전이면 일반 함수)."""
 
     maker = getattr(st, "fragment", None)
 
     if maker:
         try:
-            return maker(run_every=1)(func)
+            return maker(run_every=every)(func)
         except TypeError:
             pass
 
@@ -1441,10 +1451,13 @@ def render_invest(data, nick, today):
             f" · 청산 손익 {wallet.short_won(summary['lev_realized'], sign=True)} (총 자산에 포함돼 있어요)"
         )
 
-    show_ix = flags.on(data, "index")
-    tab_find, *rest = st.tabs(["🔎 종목 찾기"] + (["⚡ 지수·코인 선물"] if show_ix else []) + ["📦 내 보유", "🧾 주문 내역"])
+    show_ix, show_rd, show_ch = flags.on(data, "index"), flags.on(data, "radar"), flags.on(data, "chat")
+    labels = ["🔎 종목 찾기"] + (["⚡ 지수·코인 선물"] if show_ix else []) + (["📡 시장 레이더"] if show_rd else []) + ["📦 내 보유", "🧾 주문 내역"] + (["💬 채팅"] if show_ch else [])
+    tab_find, *rest = st.tabs(labels)
     tab_ix = rest.pop(0) if show_ix else None
-    tab_have, tab_log = rest
+    tab_rd = rest.pop(0) if show_rd else None
+    tab_have, tab_log = rest.pop(0), rest.pop(0)
+    tab_ch = rest.pop(0) if show_ch else None
 
     with tab_find:
         text = st.text_input("종목 이름 또는 6자리 코드", key="iv_query", placeholder="예: 삼성전자 · 005930")
@@ -1469,11 +1482,23 @@ def render_invest(data, nick, today):
         with tab_ix:
             render_index(data, nick, today, summary)
 
+    if tab_rd is not None:
+        with tab_rd:
+            import arena_radar_ui
+
+            arena_radar_ui.render_radar(data, nick, today)
+
     with tab_have:
         _holdings(data, nick, today, summary)
 
     with tab_log:
         _history(data, nick, today, summary)
+
+    if tab_ch is not None:
+        with tab_ch:
+            import arena_radar_ui
+
+            arena_radar_ui.render_chat(data, nick, today, summary)
 
     st.caption(
         "가상 투자예요. 수수료·세금은 없고, 체결가는 누르는 순간 네이버 금융 현재가(마감 후엔 종가)예요. "

@@ -1,0 +1,388 @@
+"""시장 레이더 · 가격 알림 · 분할 보기 · 실시간 채팅 화면 (arena_invest_ui 에서 불러 써요)."""
+
+import datetime
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import streamlit as st
+
+import arena_chat as chat
+import arena_index as ix
+import arena_invest as inv
+import arena_invest_ui as iv
+import arena_radar as rd
+import arena_store as store
+import arena_ui as ui
+import arena_wallet as wallet
+
+KST = iv.KST
+md = iv.md
+
+CSS = """
+.rd-sec{margin:10px 0 4px;font-family:"JetBrains Mono",Consolas,monospace;font-size:11px;letter-spacing:.16em;color:#79917f;font-weight:700}
+.rd-sec b{color:#2ee6a0}
+.rd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px;margin:4px 0 8px}
+.rd-c{background:#06090c;border:1px solid #16301f;border-radius:8px;padding:8px 10px;font-family:"JetBrains Mono",Consolas,monospace}
+.rd-c .n{font-size:11.5px;color:#b7cabd;font-weight:700}.rd-c .v{font-size:15px;font-weight:800;color:#e4efe8;font-variant-numeric:tabular-nums}.rd-c .p{font-size:12px;font-weight:800}
+.rd-c .p.ar-up{color:#ff5d73}.rd-c .p.ar-dn{color:#5aa2ff}
+.rd-feed{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 8px}
+.rd-chip{font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;font-weight:800;padding:4px 8px;border-radius:6px;background:#0b1410;border:1px solid #1b3326;color:#cfe0d5}
+.rd-chip.up{border-color:#ff5d73;color:#ff5d73;box-shadow:0 0 10px -4px #ff5d73}.rd-chip.dn{border-color:#5aa2ff;color:#5aa2ff;box-shadow:0 0 10px -4px #5aa2ff}
+.rd-fg{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid #16301f;border-radius:12px;background:#06090c;margin:6px 0 8px}
+.rd-fg .big{font-size:34px;font-weight:800;font-family:"JetBrains Mono",Consolas,monospace;line-height:1}
+.rd-fg .bar{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,#5aa2ff,#9aa5b1 50%,#ff5d73);position:relative}
+.rd-fg .bar i{position:absolute;top:-4px;width:3px;height:18px;background:#fff;box-shadow:0 0 6px #fff}
+.rd-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ch-box{max-height:420px;overflow-y:auto;border:1px solid #16301f;border-radius:12px;background:#06090c;padding:8px 10px;font-size:13.5px;line-height:1.45}
+.ch-m{padding:3px 0;color:#d6e6dc;word-break:break-word}.ch-m b{color:#2ee6a0;margin-right:6px}.ch-m small{color:#6b7f73;margin-left:6px;font-size:10.5px}
+.ch-pos{margin:4px 0 6px;padding:8px 10px;border:1px solid #2a3b33;border-left:3px solid #ffb454;border-radius:8px;background:#0b1410}
+.ch-pos .h{font-size:11px;color:#ffb454;font-weight:800;letter-spacing:.08em}.ch-pos .l{font-size:12.5px;margin-top:2px}
+.ch-pos .up{color:#ff5d73;font-weight:800}.ch-pos .dn{color:#5aa2ff;font-weight:800}
+@media (max-width:560px){.rd-split{grid-template-columns:1fr 1fr}}
+"""
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _markets():
+    return rd.krw_markets()
+
+
+@st.cache_data(ttl=4, show_spinner=False)
+def _tickers():
+    names = _markets()
+
+    return rd.tickers(list(names)) if names else []
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def _spikes(top_markets):
+    return rd.volume_spikes(list(top_markets))
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _funding():
+    return rd.funding()
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _macro():
+    return rd.macro()
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _fear():
+    return rd.fear_greed()
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _calendar():
+    return rd.calendar()
+
+
+def _name(m):
+    return _markets().get(m, m.replace("KRW-", ""))
+
+
+def _sec(text):
+    md(f'<div class="rd-sec"><b>▍</b>{ui.esc(text)}</div>')
+
+
+def _chips(rows, kind):
+    if not rows:
+        return '<div class="rd-chip">없음</div>'
+
+    return "".join(f'<span class="rd-chip {kind}">{ui.esc(_name(m))} {pct:+.2f}%</span>' for m, pct in rows[:8])
+
+
+def _radar_body():
+    """코인 급등락·상대강도·거래량·펀딩비·매크로·캘린더 (켜 두면 몇 초마다 다시 그려져요)."""
+
+    state = st.session_state
+    ticks = _tickers()
+
+    if not ticks:
+        st.warning("코인 시세를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.")
+
+    hist = state.setdefault("rd_hist", [])
+
+    if ticks:
+        hist.append((time.time(), {t["market"]: t["price"] for t in ticks}))
+        del hist[:-30]
+
+    btc = next((t for t in ticks if t["market"] == "KRW-BTC"), None)
+    up_n, dn_n = sum(1 for t in ticks if t["rate"] > 0), sum(1 for t in ticks if t["rate"] < 0)
+    fg = _fear()
+
+    if fg:
+        md(
+            f'<div class="rd-fg"><div><div class="rd-sec" style="margin:0">공포·탐욕</div><div class="big">{fg["value"]}</div></div>'
+            f'<div style="flex:1"><div class="bar"><i style="left:{fg["value"]}%"></i></div>'
+            f'<div style="font-size:11px;color:#79917f;margin-top:6px;display:flex;justify-content:space-between"><span>극단 공포</span><span>{ui.esc(fg["label"])}</span><span>극단 탐욕</span></div></div></div>'
+        )
+
+    md(ui.frag(ui.stat_cards([
+        {"k": "상승 / 하락 코인", "v": f"{up_n} / {dn_n}", "s": f"원화 마켓 {len(ticks)}개 (24시간 기준)"},
+        {"k": "비트코인", "v": f"{btc['price']:,.0f}" if btc else "-", "s": f"{btc['rate']:+.2f}% (24시간)" if btc else ""},
+    ])))
+
+    _sec("급등락 피드 · 최근 10초 ±0.25%")
+    up, down = rd.surges(hist)
+    c1, c2 = st.columns(2)
+    c1.markdown("**🔥 급등**")
+    c1.markdown(f'<div class="rd-feed">{_chips(up, "up")}</div>', unsafe_allow_html=True)
+    c2.markdown("**🧊 급락**")
+    c2.markdown(f'<div class="rd-feed">{_chips(down, "dn")}</div>', unsafe_allow_html=True)
+
+    if not state.get("rd_live"):
+        st.caption("급등락은 '실시간 레이더'를 켜 둔 동안 쌓은 시세로 계산해요. (지금은 꺼져 있어요)")
+
+    top = sorted(ticks, key=lambda t: t["value"], reverse=True)[:15]
+
+    if btc and top:
+        _sec("상대강도 · 비트코인 대비 (거래대금 상위, 24시간)")
+        rows = sorted(top, key=lambda t: t["rate"] - btc["rate"], reverse=True)
+        md(ui.frag(ui.data_table(
+            ["코인", "현재가", "등락", "BTC 대비"],
+            [[_name(t["market"]), f"{t['price']:,.4g}" if t["price"] < 100 else f"{t['price']:,.0f}", f"{t['rate']:+.2f}%", f"{t['rate'] - btc['rate']:+.2f}%p"] for t in rows[:10]],
+            "minmax(0,1.2fr) minmax(0,1fr) minmax(0,.8fr) minmax(0,.9fr)",
+        )))
+
+    _sec("거래량 급증 · 방금 1분 vs 직전 20분 평균")
+    spikes = _spikes(tuple(t["market"] for t in top)) if top else []
+    hot = [s for s in spikes if s["ratio"] >= 1.5][:8] or spikes[:5]
+    md(ui.frag(ui.data_table(
+        ["코인", "거래량 배수", "1분 등락"], [[_name(s["market"]), f"{s['ratio']:.1f}배", f"{s['rate1m']:+.2f}%"] for s in hot] or [["-", "-", "-"]],
+        "minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr)",
+    )) if hot else '<div class="ar-empty">거래량 정보를 불러오지 못했어요.</div>')
+
+    _sec("펀딩비 극단 · 미결제약정")
+    fund = _funding()
+
+    if not fund["rows"]:
+        st.caption("펀딩비를 가져오지 못했어요. (해외 거래소 접속이 막힌 서버일 수 있어요)")
+    else:
+        rows = fund["rows"]
+        longs = sorted(rows, key=lambda r: r["rate"], reverse=True)[:6]
+        shorts = sorted(rows, key=lambda r: r["rate"])[:6]
+        c1, c2 = st.columns(2)
+
+        def fmt(r):
+            oi = f" · OI ${r['oi'] / 1e6:,.0f}M" if r["oi"] else ""
+
+            return [r["symbol"], f"{r['rate']:+.4f}%{oi}"]
+
+        c1.markdown("**롱 과열 (펀딩비 +)**")
+        c1.markdown(ui.frag(ui.data_table(["종목", "펀딩비"], [fmt(r) for r in longs], "minmax(0,.8fr) minmax(0,1.4fr)")), unsafe_allow_html=True)
+        c2.markdown("**숏 과열 (펀딩비 −)**")
+        c2.markdown(ui.frag(ui.data_table(["종목", "펀딩비"], [fmt(r) for r in shorts], "minmax(0,.8fr) minmax(0,1.4fr)")), unsafe_allow_html=True)
+        st.caption(f"출처 {fund['source']} · 2분 캐시")
+
+    _sec("매크로 지표 (야후)")
+    cards = []
+
+    for name, price, pct in _macro():
+        if price is None:
+            cards.append(f'<div class="rd-c"><div class="n">{ui.esc(name)}</div><div class="v">-</div></div>')
+        else:
+            cards.append(f'<div class="rd-c"><div class="n">{ui.esc(name)}</div><div class="v">{price:,.2f}</div><div class="p {iv._tone(pct)}">{pct:+.2f}%</div></div>')
+
+    md('<div class="rd-grid">' + "".join(cards) + "</div>")
+
+    _sec("경제 캘린더 · 이번 주 중요 일정 (한국 시간)")
+    events = _calendar()
+
+    if events:
+        md(ui.frag(ui.data_table(
+            ["시각", "국가", "지표", "예상 / 이전"],
+            [[e["when"], e["country"], ("★ " if e["impact"] == "High" else "") + e["title"], f"{e['forecast'] or '-'} / {e['previous'] or '-'}"] for e in events],
+            "minmax(0,.9fr) minmax(0,.5fr) minmax(0,2fr) minmax(0,1.1fr)",
+        )))
+        st.caption("★ 중요도 높음 · 일정은 변경될 수 있어요")
+    else:
+        st.caption("일정을 불러오지 못했어요.")
+
+
+_radar_live = iv._live_fragment(_radar_body, 3)
+
+
+def _alerts_tab(data, nick, today):
+    key = store.nick_key(nick)
+    st.caption("가격 알림은 앱이 열려 있을 때 확인해서, 조건에 닿으면 알려 줘요. (주문은 나가지 않아요)")
+    items = [(c, n) for c, n, _, _ in ix.ITEMS]
+    kind = st.radio("대상", ["지수·코인·원자재", "주식 (6자리 코드 / 티커)"], horizontal=True, key="rd_al_kind")
+
+    if kind.startswith("지수"):
+        code = st.selectbox("상품", [c for c, _ in items], format_func=lambda c: ix.NAMES[c], key="rd_al_code")
+        name = ix.NAMES[code]
+    else:
+        code = st.text_input("종목 코드", key="rd_al_stock", placeholder="005930 또는 NVDA").strip().upper()
+        name = code
+
+    q = iv.cached_quote(code) if code else None
+
+    if q:
+        st.caption(f"{name} 현재가 {q['price']:,.2f}")
+
+    trig = st.radio("조건", ["이 가격 이상이 되면", "이 가격 이하가 되면"], horizontal=True, key="rd_al_trig")
+    price = st.number_input("기준 가격", min_value=0.0, value=float(q["price"]) if q else 0.0, step=1.0, key=f"rd_al_price_{code}")
+
+    if st.button("🔔 알림 추가", key="rd_al_add", type="primary", disabled=not q or price <= 0):
+        now_text = datetime.datetime.now(KST).isoformat(timespec="seconds")
+        problem = store.update(lambda d: inv.add_alert(d, key, code, q.get("name") or name, "ge" if "이상" in trig else "le", price, now_text))
+
+        if problem:
+            st.error(problem)
+        else:
+            st.toast("알림을 추가했어요.")
+            st.rerun()
+
+    mine = inv.alerts_of(data, key)
+
+    if mine:
+        for a in mine:
+            c1, c2 = st.columns([4, 1])
+            c1.write(f"🔔 {a['name']} {a['price']:,.2f} {'이상' if a['trigger'] == 'ge' else '이하'}")
+
+            if c2.button("삭제", key=f"rd_al_del_{a['id']}"):
+                store.update(lambda d, aid=a["id"]: inv.remove_alert(d, key, aid))
+                st.rerun()
+    else:
+        st.caption("걸어 둔 알림이 없어요.")
+
+
+def check_alerts(nick, data):
+    """조건에 닿은 알림을 알려 주고 지워요. 한 번이라도 지웠으면 True."""
+
+    key = store.nick_key(nick)
+    done = []
+
+    for a in inv.alerts_of(data, key):
+        q = iv.cached_quote(a["code"])
+
+        if q and ((a["trigger"] == "ge" and q["price"] >= a["price"]) or (a["trigger"] == "le" and q["price"] <= a["price"])):
+            st.toast(f"🔔 {a['name']} {q['price']:,.2f} — 설정한 {a['price']:,.2f} {'이상' if a['trigger'] == 'ge' else '이하'}에 닿았어요")
+            done.append(a["id"])
+
+    if done:
+        store.update(lambda d: [inv.remove_alert(d, key, aid) for aid in done])
+
+    return bool(done)
+
+
+def _split_tab():
+    st.caption("최대 4개 상품의 1분 흐름을 한 번에 봐요. (30초마다 갱신)")
+    codes = st.multiselect("상품 고르기 (최대 4개)", [c for c, *_ in ix.ITEMS], default=["IX:KRW-BTC", "IX:KRW-ETH"], max_selections=4, format_func=lambda c: ix.NAMES[c], key="rd_split")
+
+    if not codes:
+        return
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        quotes = list(pool.map(iv.cached_quote, codes))
+        candles = list(pool.map(iv.cached_candles, codes))
+
+    cards = []
+
+    for code, q, cs in zip(codes, quotes, candles):
+        rows = [("", c[4]) for c in cs]
+        head = f'{q["price"]:,.2f}' if q else "-"
+        pct = q["pct"] if q else 0.0
+        cards.append(
+            f'<div class="rd-c"><div class="n">{ui.esc(ix.NAMES[code])}</div><div class="v">{head} <span class="p {iv._tone(pct)}">{pct:+.2f}%</span></div>{iv._spark(rows, 260, 90) or "<div class=n>데이터 없음</div>"}</div>'
+        )
+
+    md('<div class="rd-split">' + "".join(cards) + "</div>")
+
+
+def render_radar(data, nick, today):
+    md(f"<style>{CSS}</style>")
+    tab_r, tab_s, tab_a = st.tabs(["📡 레이더", "📺 분할 보기", "🔔 가격 알림"])
+
+    with tab_r:
+        live = st.toggle("실시간 레이더 켜기 (3초마다 갱신)", key="rd_live")
+
+        if live:
+            _radar_live()
+        else:
+            _radar_body()
+
+    with tab_s:
+        _split_tab()
+
+    with tab_a:
+        if nick:
+            _alerts_tab(data, nick, today)
+        else:
+            st.info("로그인하면 가격 알림을 쓸 수 있어요.")
+
+
+# ---------------------------------------------------------------- 채팅
+
+
+def _pos_snapshot(summary):
+    """내 포지션을 서버가 직접 계산해서 만들어요 (화면에서 값을 보내지 않아요)."""
+
+    lev = [{"name": str(v["name"])[:10], "dir": v["dir"], "lev": v["lev"], "entry": v["entry"], "roe": round(v["roe"], 1), "pnl": round(v["pnl"])} for v in (summary.get("lev") or [])[:6]]
+    stk = [{"name": str(h["name"])[:10], "pct": round(h["pct"], 1)} for h in (summary.get("holdings") or [])[:4]]
+
+    return {"lev": lev, "stock": stk, "ret": round(summary.get("ret", 0), 2)} if (lev or stk) else None
+
+
+def _msg_html(m):
+    when = datetime.datetime.fromtimestamp(m["t"], KST).strftime("%H:%M")
+    head = f'<b>{ui.esc(m["nick"])}</b>'
+
+    if m["kind"] != "pos":
+        return f'<div class="ch-m">{head}{ui.esc(m["text"])}<small>{when}</small></div>'
+
+    pos = m["pos"] or {}
+    lines = []
+
+    for v in pos.get("lev", []):
+        tone = "up" if v["roe"] >= 0 else "dn"
+        lines.append(f'<div class="l">{"📈 롱" if v["dir"] == "long" else "📉 숏"} {v["lev"]}x {ui.esc(v["name"])} · 진입 {v["entry"]:,.2f} · <span class="{tone}">{v["roe"]:+.1f}%</span></div>')
+
+    for h in pos.get("stock", []):
+        tone = "up" if h["pct"] >= 0 else "dn"
+        lines.append(f'<div class="l">📦 {ui.esc(h["name"])} · <span class="{tone}">{h["pct"]:+.1f}%</span></div>')
+
+    return f'<div class="ch-m">{head}<small>{when}</small><div class="ch-pos"><div class="h">📤 내 포지션 공유 · 시즌 수익률 {pos.get("ret", 0):+.2f}% (공유한 시점)</div>{"".join(lines)}</div></div>'
+
+
+def _chat_list():
+    msgs = chat.recent(60)
+    body = "".join(_msg_html(m) for m in msgs) or '<div class="ch-m" style="color:#6b7f73">아직 대화가 없어요. 첫 글을 남겨 보세요!</div>'
+    md(f'<div class="ch-box">{body}</div>')
+
+
+_chat_live = iv._live_fragment(_chat_list, 3)
+
+
+def render_chat(data, nick, today, summary):
+    md(f"<style>{CSS}</style>")
+
+    if not nick:
+        st.info("로그인하면 채팅에 참여할 수 있어요.")
+
+        return
+
+    st.caption("글은 **1시간이 지나면 자동으로 지워져요.** 저장소를 쓰지 않아서 부하도 없어요. 앱이 다시 시작되면 대화가 비워져요.")
+    live = st.toggle("실시간으로 보기 (3초마다 갱신)", key="ch_live")
+
+    if live:
+        _chat_live()
+    else:
+        _chat_list()
+        st.button("🔄 새 글 불러오기", key="ch_reload")
+
+    with st.form("ch_form", clear_on_submit=True):
+        text = st.text_input("메시지", max_chars=chat.MAX_TEXT, placeholder="200자까지 · 예: 비트 숏 잡았다", label_visibility="collapsed")
+        c1, c2 = st.columns(2)
+        send = c1.form_submit_button("보내기", use_container_width=True, type="primary")
+        share = c2.form_submit_button("📤 내 포지션 공유", use_container_width=True)
+
+    if send:
+        problem = chat.post(nick, text)
+        st.warning(problem) if problem else st.rerun()
+    elif share:
+        problem = chat.post(nick, text, kind="pos", pos=_pos_snapshot(summary))
+        st.warning(problem) if problem else st.rerun()
