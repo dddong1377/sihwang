@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
+from pathlib import Path
 
 import arena_radar as rd
 import terminal_theme as tt
@@ -274,25 +276,44 @@ def _events(state, up, down, names):
     return log
 
 
-def body_html(state):
+_CHART = components.declare_component("arena_term_chart", path=str(Path(__file__).parent / "arena_term_chart"))
+
+
+def _context(state, append=False):
+    """현재 시세·변화율 묶음. append=True 면 쌓아 둔 시세(hist)에 이번 시세를 추가해요."""
+
     names = _markets()
     markets = tuple(names) or tuple(MAJORS)
     ticks = _tickers(markets)
 
     if not ticks:
-        return tt.wrap(tt.panel("--", "시세", tt.empty("업비트 시세를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요."), span=12))
+        return None
 
     hist = state.setdefault("tm_hist", [])
-    hist.append((time.time(), {t["market"]: t["price"] for t in ticks}))
-    del hist[:-700]
+
+    if append and (not hist or time.time() - hist[-1][0] >= 1.5):
+        hist.append((time.time(), {t["market"]: t["price"] for t in ticks}))
+        del hist[:-700]
+
     seconds = WINDOWS.get(state.get("tm_win") or "5분", 300)
     moves, basis = window_moves(hist, seconds, ticks)
-    rank = sorted(moves.items(), key=lambda x: x[1], reverse=True)
-    ups, downs = rank[:21], rank[::-1][:21]
+
+    return {
+        "ticks": ticks, "hist": hist, "seconds": seconds, "moves": moves, "basis": basis, "names": names,
+        "rank": sorted(moves.items(), key=lambda x: x[1], reverse=True), "price": {t["market"]: t for t in ticks},
+    }
+
+
+def top_html(state):
+    c = _context(state)
+
+    if not c:
+        return tt.wrap(tt.panel("--", "시세", tt.empty("업비트 시세를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요."), span=12))
+
+    moves, rank, price, ticks = c["moves"], c["rank"], c["price"], c["ticks"]
     avg = sum(moves.values()) / len(moves) if moves else 0.0
     vol = (sum((v - avg) ** 2 for v in moves.values()) / len(moves)) ** 0.5 if moves else 0.0
     n_up, n_dn = sum(1 for v in moves.values() if v > 0), sum(1 for v in moves.values() if v < 0)
-    price = {t["market"]: t for t in ticks}
     stamp = datetime.datetime.now(KST).strftime("%H:%M:%S")
 
     try:
@@ -302,13 +323,12 @@ def body_html(state):
     except Exception:
         online = 1
 
-    # 상단 막대 + 시세 줄
     top1, bot1 = (rank[0], rank[-1]) if rank else (("-", 0), ("-", 0))
     bar = (
         f'<div class="tm-bar"><span><span class="k">상승</span> <b class="tm-up">▲ {n_up}</b></span><span><span class="k">하락</span> <b class="tm-dn">▼ {n_dn}</b></span>'
         f'<span><span class="k">평균</span> <b class="{tt.tone(avg)}">{avg:+.2f}%</b></span><span><span class="k">변동성</span> <b>{vol:.2f}%</b></span>'
         f'<span><span class="k">강세</span> <b class="tm-up">{tt.esc(sym(top1[0]))} {top1[1]:+.2f}%</b></span><span><span class="k">약세</span> <b class="tm-dn">{tt.esc(sym(bot1[0]))} {bot1[1]:+.2f}%</b></span>'
-        f'<span class="tm-live">LIVE</span><span class="k">접속 {online}명 · {len(ticks)}개 페어 · {basis} 기준 · {stamp} KST</span></div>'
+        f'<span class="tm-live">LIVE</span><span class="k">접속 {online}명 · {len(ticks)}개 페어 · {c["basis"]} 기준 · {stamp} KST</span></div>'
     )
     tick_html = "".join(
         f'<span>{sym(m)} <b>{_fmt_price(price[m]["price"])}</b> <span class="{tt.tone(price[m]["rate"])}">{price[m]["rate"]:+.2f}%</span></span>' for m in MAJORS if m in price
@@ -318,20 +338,35 @@ def body_html(state):
         if p is not None:
             tick_html += f'<span>{tt.esc(name)} <b>{p:,.2f}</b> <span class="{tt.tone(pct)}">{pct:+.2f}%</span></span>'
 
-    # 01 스켈핑 차트
-    leaders = [m for m, _ in rank[:5]]
-    laggards = [m for m, _ in rank[::-1][:3]]
-    others = [m for m, _ in rank[5:-3][::7]][:30]
-    chart = line_chart_svg(hist, seconds, leaders, laggards, others)
-    p01 = tt.panel("01", "NANOTRADING 스캘핑 차트", chart, right=f"{state.get('tm_win') or '5분'} · 시작=0%", span=8)
+    return tt.wrap(bar + f'<div class="tm-tick">{tick_html}</div>')
 
-    # 02 순위
+
+def rank_html(state):
+    c = _context(state)
+
+    if not c:
+        return ""
+
+    rank = c["rank"]
+
     def rank_col(rows, label):
         lines = "".join(tt.row(sym(m), f"{v:+.2f}%", tt.tone(v), idx=i + 1, hot=(i == 0)) for i, (m, v) in enumerate(rows[:14]))
 
         return f'<div><div class="tm-sub">{label}</div>{lines}</div>'
 
-    p02 = tt.panel("02", "상승·하락 순위", f'<div class="tm-two">{rank_col(ups, "상승 순위")}{rank_col(downs, "하락 순위")}</div>', right=basis, span=4)
+    body = f'<div class="tm-two">{rank_col(rank, "상승 순위")}{rank_col(rank[::-1], "하락 순위")}</div>'
+
+    return tt.wrap(f'<div class="tm-grid">{tt.panel("02", "상승·하락 순위", body, right=c["basis"], span=12)}</div>')
+
+
+def grid_html(state):
+    c = _context(state)
+
+    if not c:
+        return ""
+
+    moves, rank, price, ticks, hist = c["moves"], c["rank"], c["price"], c["ticks"], c["hist"]
+    names = c["names"]
 
     # 03 급변 피드
     up_ev, dn_ev = rd.surges(hist, window=10.0)
@@ -382,7 +417,7 @@ def body_html(state):
     # 07 캘린더
     cal = _calendar()
     cbody = "".join(
-        tt.row(f'{c["when"]} {c["country"]} {c["title"][:18]}', "★" * (2 if c["impact"] == "High" else 1), "tm-or" if c["impact"] == "High" else "") for c in cal
+        tt.row(f'{x["when"]} {x["country"]} {x["title"][:18]}', "★" * (2 if x["impact"] == "High" else 1), "tm-or" if x["impact"] == "High" else "") for x in cal
     ) or tt.empty("이번 주 중요 일정을 불러오지 못했어요")
     p07 = tt.panel("07", "거시경제 캘린더", cbody, right="미·한·중·유럽·일", span=4, scroll=True)
 
@@ -415,25 +450,70 @@ def body_html(state):
     mbody += tt.row("BTC 도미넌스", f"{dom:.1f}%" if dom else "-")
     p09 = tt.panel("09", "주요지수 현황", mbody, right="유가·VIX·금·달러·S&P·나스닥", span=12)
 
-    return tt.wrap(bar + f'<div class="tm-tick">{tick_html}</div><div class="tm-grid">{p01}{p02}{p03}{p04}{p05}{p06}{p07}{p08}{p09}</div>'
+    return tt.wrap(f'<div class="tm-grid">{p03}{p04}{p05}{p06}{p07}{p08}{p09}</div>'
                    '<div class="tm-note">시세는 업비트 원화 마켓과 무료 공개 데이터예요. 보조지표(RVOL·RSI)는 1분봉으로 계산해요. 투자 권유가 아니에요.</div>')
 
 
-def _render():
-    md(body_html(st.session_state))
+def body_html(state):
+    """테스트용: 화면 전체를 한 번에 만든 HTML (차트 제외)."""
+
+    _context(state, append=True)
+
+    return top_html(state) + rank_html(state) + grid_html(state)
 
 
-_LIVE = st.fragment(run_every=3)(_render)
-_ONCE = st.fragment(_render)
+# ---------------------------------------------------------------- 조각(fragment): 차트는 빠르게, 나머지는 느리게
+
+def _chart_frag():
+    """차트: 서버는 2초마다 시세만 넘기고, 선은 브라우저가 부드럽게 그려요 (브라우저가 직접 1초 조회도 해요)."""
+
+    state = st.session_state
+    c = _context(state, append=True)
+
+    if not c:
+        st.caption("업비트 시세를 불러오지 못했어요.")
+
+        return
+
+    snap = {"t": int(time.time() * 1000), "p": {t["market"]: t["price"] for t in c["ticks"]}}
+    seed = None
+    got = state.get("tm_js") or {}
+
+    if (got.get("ready") or 0) < 5 and len(c["hist"]) > 3:    # 브라우저가 막 열렸을 때만 지난 기록을 한 번 채워 줘요
+        top = [t["market"] for t in sorted(c["ticks"], key=lambda t: t["value"], reverse=True)[:60]]
+        seed = [[int(t * 1000), {m: s[m] for m in top if m in s}] for t, s in c["hist"][::3][-120:]]
+
+    out = _CHART(
+        snap=snap, names=[t["market"] for t in c["ticks"]], win=c["seconds"], seed=seed, height=380 if state.get("tm_big") else 340,
+        key="tm_chart", default=None,
+    )
+
+    if out:
+        state["tm_js"] = out
+
+
+_CHART_LIVE = st.fragment(run_every=2)(_chart_frag)
+_CHART_ONCE = st.fragment(_chart_frag)
+_TOP_LIVE = st.fragment(run_every=4)(lambda: md(top_html(st.session_state)))
+_RANK_LIVE = st.fragment(run_every=4)(lambda: md(rank_html(st.session_state)))
+_GRID_LIVE = st.fragment(run_every=8)(lambda: md(grid_html(st.session_state)))
+_TOP_ONCE = st.fragment(lambda: md(top_html(st.session_state)))
+_RANK_ONCE = st.fragment(lambda: md(rank_html(st.session_state)))
+_GRID_ONCE = st.fragment(lambda: md(grid_html(st.session_state)))
 
 
 def render():
     md(f"<style>{tt.GLOBAL_CSS}</style>")
     c1, c2 = st.columns([3, 2])
     c1.radio("차트 구간", list(WINDOWS), index=1, horizontal=True, key="tm_win")
-    live = c2.toggle("실시간 (3초마다 갱신)", value=True, key="tm_live")
+    live = c2.toggle("실시간", value=True, key="tm_live")
+    (_TOP_LIVE if live else _TOP_ONCE)()
+    left, right = st.columns([2, 1])
 
-    if live:
-        _LIVE()
-    else:
-        _ONCE()
+    with left:
+        (_CHART_LIVE if live else _CHART_ONCE)()
+
+    with right:
+        (_RANK_LIVE if live else _RANK_ONCE)()
+
+    (_GRID_LIVE if live else _GRID_ONCE)()
