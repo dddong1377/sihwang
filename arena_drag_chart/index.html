@@ -133,7 +133,7 @@ function move(e){const r=cv.getBoundingClientRect();mouse={x:e.clientX-r.left,y:
   else{if(y>hold.ext)hold.ext=y;else if(hold.ext-y>26&&hold.legs.length<7){flip("long");hold.ext=y}}
   e.preventDefault()}
 function up(e){if(!hold||e.pointerId!==hold.id)return;const h=hold;hold=null;if(!h.dir)return;const legs=h.legs.concat([{dir:h.dir,t0:h.t0}]);
-  SEND("streamlit:setComponentValue",{value:{id:Math.random().toString(36).slice(2,10),dir:h.dir,t0:legs[0].t0,legs:legs,sent:Date.now()},dataType:"json"});show("CLOSING…","")}
+  SEND("streamlit:setComponentValue",{value:{id:Math.random().toString(36).slice(2,10),dir:h.dir,t0:legs[0].t0,legs:legs,t1:(A.last&&A.last[0])||null,sent:Date.now()},dataType:"json"});show("CLOSING…","")}
 function show(txt,cls){toast.textContent=txt;toast.className="on "+cls;clearTimeout(tTimer);tTimer=setTimeout(()=>toast.className="",3400)}
 cv.addEventListener("pointerdown",down);cv.addEventListener("pointermove",move);cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);cv.addEventListener("pointerleave",()=>{mouse=null});
 function setH(h){SEND("streamlit:setFrameHeight",{height:h})}
