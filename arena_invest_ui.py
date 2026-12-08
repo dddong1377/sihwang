@@ -1194,6 +1194,7 @@ def render_index(data, nick, today, summary):
 
     if flags.on(data, "drag"):
         render_drag(nick, today, code, name, free)
+        drag_history(data, nick)
 
     with st.expander("⏰ 가격 예약 (이 가격에 닿으면 진입)"):
         trig_text = st.radio("조건", ["이 가격 이하가 되면", "이 가격 이상이 되면"], horizontal=True, key="iv_ixt")
@@ -1294,22 +1295,119 @@ def _holdings(data, nick, today, summary):
         _after(_order(nick, "sell", pick, item["name"], int(qty), today), f"{item['name']} {int(qty):,}주 매도")
 
 
-def _history(summary):
-    trades = sorted(summary["trades"], key=lambda t: str(t.get("at", "")), reverse=True)[:30]
+def _closed_rows(data, key, month, kind):
+    """닫힌 롱·숏 기록. kind: drag(드래그) / future(지수·코인 직접) / stock(주식 롱숏). month 가 None 이면 전체 시즌."""
 
-    if not trades:
-        md(ui.frag('<div class="ar-empty">이번 시즌 주문 내역이 없어요.</div>'))
+    out = []
+
+    for r in mg.rows_of(data, key, month):
+        if r.get("state") != "closed":
+            continue
+
+        is_drag = r.get("reason") == "드래그"
+        is_idx = str(r.get("code", "")).startswith("IX:")
+
+        if (kind == "drag" and is_drag) or (kind == "future" and is_idx and not is_drag) or (kind == "stock" and not is_idx):
+            out.append(r)
+
+    return sorted(out, key=lambda r: str(r.get("closed_at", "")), reverse=True)
+
+
+def _stat_line(rows):
+    pnls = [float(r.get("pnl", 0)) for r in rows]
+    wins = sum(1 for v in pnls if v > 0)
+    total = sum(pnls)
+
+    return {"n": len(rows), "wins": wins, "rate": wins / len(rows) * 100 if rows else 0.0, "total": total, "best": max(pnls, default=0.0), "worst": min(pnls, default=0.0)}
+
+
+def _margin_table(rows, limit=30):
+    if not rows:
+        md(ui.frag('<div class="ar-empty">아직 기록이 없어요.</div>'))
 
         return
 
-    table = [
-        [str(t["at"])[5:16].replace("T", " "), t["name"], ("매수" if t["side"] == "buy" else "매도") + (f" ({t['note']})" if t.get("note") else ""), f"{t['qty']:,}주", _px(t["price"])]
-        for t in trades
-    ]
+    table = []
+
+    for r in rows[:limit]:
+        roe = r.get("pnl", 0) / r["margin"] * 100 if r.get("margin") else 0.0
+        table.append([
+            str(r.get("closed_at", ""))[5:16].replace("T", " "), str(r.get("name", ""))[:10], f"{'롱' if r['dir'] == 'long' else '숏'} {r['lev']}x",
+            f"{_px(r['entry'])} → {_px(r.get('exit', 0))}", f"{wallet.short_won(r.get('pnl', 0), sign=True)} ({roe:+.1f}%)",
+        ])
+
     md(ui.frag(ui.data_table(
-        ["시각", "종목", "구분", "수량", "체결가"], table,
-        "minmax(0,1.1fr) minmax(0,1.4fr) minmax(0,.6fr) minmax(0,.8fr) minmax(0,1fr)",
+        ["청산 시각", "상품", "방향", "진입 → 청산", "손익(증거금 대비)"], table,
+        "minmax(0,1fr) minmax(0,1.1fr) minmax(0,.7fr) minmax(0,1.5fr) minmax(0,1.3fr)",
     )))
+
+
+def _stat_cards(st_):
+    md(ui.frag(ui.stat_cards([
+        {"k": "거래 수", "v": f"{st_['n']}건", "s": f"승 {st_['wins']} · 패 {st_['n'] - st_['wins']}"},
+        {"k": "승률", "v": f"{st_['rate']:.0f}%", "s": "이익으로 닫은 비율"},
+        {"k": "손익 합계", "v": wallet.short_won(st_["total"], sign=True), "s": "확정된 손익"},
+        {"k": "최고 / 최저", "v": wallet.short_won(st_["best"], sign=True), "s": f"최저 {wallet.short_won(st_['worst'], sign=True)}"},
+    ])))
+
+
+def drag_history(data, nick, limit=6):
+    """드래그 트레이딩 차트 아래에 붙는 내 기록 (이번 시즌)."""
+
+    key = store.nick_key(nick)
+    rows = _closed_rows(data, key, inv.month_text(datetime.datetime.now(KST).year, datetime.datetime.now(KST).month), "drag")
+    md(ui.frag(ui.section("내 드래그 기록", "🖱")))
+
+    if rows:
+        _stat_cards(_stat_line(rows))
+
+    _margin_table(rows, limit)
+
+
+def _history(data, nick, today, summary):
+    key = store.nick_key(nick)
+    scope = st.radio("기간", ["이번 시즌", "전체 시즌"], horizontal=True, key="iv_hist_scope")
+    month = inv.month_text(today.year, today.month) if scope == "이번 시즌" else None
+    drag, fut, stk = (_closed_rows(data, key, month, k) for k in ("drag", "future", "stock"))
+    spot = sorted(summary["trades"], key=lambda t: str(t.get("at", "")), reverse=True) if month else []
+    sd, sf, ss = _stat_line(drag), _stat_line(fut), _stat_line(stk)
+    realized_spot = summary["realized"] if month else 0.0
+    open_pnl = (summary["unrealized"] + summary.get("lev_unrealized", 0.0)) if month else 0.0
+    total = sd["total"] + sf["total"] + ss["total"] + realized_spot + open_pnl
+
+    md(ui.frag(ui.section("총합 수익", "💰")))
+    md(ui.frag(ui.stat_cards([
+        {"k": "총합 손익", "v": wallet.short_won(total, sign=True), "s": "아래 항목을 모두 더한 값" + (" (보유 평가손익 포함)" if month else "")},
+        {"k": "🖱 드래그", "v": wallet.short_won(sd["total"], sign=True), "s": f"{sd['n']}건 · 승률 {sd['rate']:.0f}%"},
+        {"k": "⚡ 지수·코인 선물", "v": wallet.short_won(sf["total"], sign=True), "s": f"{sf['n']}건 · 승률 {sf['rate']:.0f}%"},
+        {"k": "📈 주식 투자", "v": wallet.short_won(realized_spot + ss["total"] + (summary["unrealized"] if month else 0), sign=True), "s": "현물 실현·평가 + 주식 롱·숏 청산"},
+    ])))
+
+    kind = st.radio("내역 보기", ["🖱 드래그 트레이딩", "⚡ 지수·코인 선물", "📈 주식 투자"], horizontal=True, key="iv_hist_kind")
+
+    if kind.startswith("🖱"):
+        _stat_cards(sd)
+        _margin_table(drag)
+    elif kind.startswith("⚡"):
+        _stat_cards(sf)
+        _margin_table(fut)
+        st.caption("버튼·예약·규칙으로 진입해 닫은 지수·코인 선물이에요. (드래그로 한 건 따로 모아요)")
+    else:
+        if not spot and not stk:
+            md(ui.frag('<div class="ar-empty">주식 거래 내역이 없어요.</div>'))
+        if spot:
+            table = [
+                [str(t["at"])[5:16].replace("T", " "), t["name"], ("매수" if t["side"] == "buy" else "매도") + (f" ({t['note']})" if t.get("note") else ""), f"{t['qty']:,}주", _px(t["price"])]
+                for t in spot[:30]
+            ]
+            md(ui.frag(ui.data_table(
+                ["시각", "종목", "구분", "수량", "체결가"], table,
+                "minmax(0,1.1fr) minmax(0,1.4fr) minmax(0,.6fr) minmax(0,.8fr) minmax(0,1fr)",
+            )))
+
+        if stk:
+            st.caption("주식 롱·숏 청산 기록")
+            _margin_table(stk)
 
 
 def render_invest(data, nick, today):
@@ -1375,7 +1473,7 @@ def render_invest(data, nick, today):
         _holdings(data, nick, today, summary)
 
     with tab_log:
-        _history(summary)
+        _history(data, nick, today, summary)
 
     st.caption(
         "가상 투자예요. 수수료·세금은 없고, 체결가는 누르는 순간 네이버 금융 현재가(마감 후엔 종가)예요. "
