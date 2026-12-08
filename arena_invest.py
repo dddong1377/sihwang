@@ -148,6 +148,12 @@ def apply_margin_open(data, key, year, month, order, now_text):
     if not data["users"].get(key):
         return "회원 정보를 찾지 못했습니다."
 
+    if not idx:
+        open_now, why = glb.regular_session(code)
+
+        if not open_now:
+            return why
+
     price, lev = float(order.get("price") or 0), int(order.get("lev") or 0)
     qty = float(order.get("qty") or 0) if idx else int(order.get("qty") or 0)
 
