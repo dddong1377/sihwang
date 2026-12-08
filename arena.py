@@ -581,6 +581,17 @@ def participation_html(data, key):
     )
 
 
+def win_race(names, seed, title):
+    """공동 우승자 중 상품 받을 한 명을 달팽이 레이스로 정해요. 레이스를 못 그려도 앱은 멈추지 않아요."""
+
+    try:
+        arena_snail.render(names, seed, title, mode="win")
+    except TypeError:
+        st.caption("🏆 우승 수령자 레이스를 쓰려면 arena_snail.py 도 함께 올려 주세요.")
+    except Exception as error:
+        st.caption(f"우승 수령자 레이스를 표시하지 못했어요: {str(error)[:60]}")
+
+
 def solo(standing):
     """참가자가 1명뿐이라 우승·꼴찌를 가를 수 없는 경우."""
 
@@ -1010,7 +1021,7 @@ def render_results(data, nick):
                     f"🤝 참가자 전원({len(standing['rows'])}명)이 같은 성적이라 **전원 공동 우승이자 공동 꼴찌**예요 "
                     "(상품 받을 사람과 꼴찌 한 명은 🐌 레이스로 결정)"
                 )
-                arena_snail.render(standing["first"], f"day:{key}", "🏆 우승 상품 수령자 레이스", mode="win")
+                win_race(standing["first"], f"day:{key}", "🏆 우승 상품 수령자 레이스")
                 arena_snail.render(standing["last"], f"day:{key}", "🐌 오늘의 꼴찌 뽑기 레이스")
             elif standing:
                 st.markdown(
@@ -1020,7 +1031,7 @@ def render_results(data, nick):
 
                 if len(standing["first"]) > 1:
                     st.caption("🏆 공동 우승이라 상품 받을 한 명은 레이스로 정해요 (점수·순위에는 영향 없어요)")
-                    arena_snail.render(standing["first"], f"day:{key}", "🏆 우승 상품 수령자 레이스", mode="win")
+                    win_race(standing["first"], f"day:{key}", "🏆 우승 상품 수령자 레이스")
 
                 if len(standing["last"]) > 1:
                     arena_snail.render(standing["last"], f"day:{key}", "🐌 오늘의 꼴찌 뽑기 레이스")
@@ -1324,7 +1335,7 @@ def render_season(data, nick):
 
             if len(champs) > 1:
                 st.caption("공동 MVP라 상품 받을 한 명은 🐌 레이스로 정해요 (기록·순위에는 영향 없어요)")
-                arena_snail.render([c["nick"] for c in champs], f"season:{year}-{month}", "🏆 시즌 상품 수령자 레이스", mode="win")
+                win_race([c["nick"] for c in champs], f"season:{year}-{month}", "🏆 시즌 상품 수령자 레이스")
     else:
         md(ui.frag(ui.podium([])))
         st.caption(f"그 달 판정된 대결이 {logic.MIN_SEASON}개 이상인 참가자부터 시즌 순위에 들어갑니다.")
