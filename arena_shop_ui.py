@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
+import arena_flags as flags
 import arena_invest as inv
 import arena_invest_ui as iv
 import arena_skins as skins
@@ -356,10 +357,19 @@ def render_shop(data, nick, today):
     account = wallet.current_account(data, key, today)
     cash = inv.cash_of(data, key, today.year, today.month)
 
-    tab_invest, tab_skin, tab_title = st.tabs(["📈 주식 투자", "🎨 스킨", "🏷 칭호"])
+    wanted = [(fid, label) for fid, label in (("invest", "📈 주식 투자"), ("skins", "🎨 스킨"), ("titles", "🏷 칭호")) if flags.on(data, fid)]
 
-    with tab_invest:
-        iv.render_invest(data, nick, today)
+    if not wanted:
+        st.info("지금은 열려 있는 상점 기능이 없어요. (관리자가 잠시 닫아 두었어요)")
+
+        return
+
+    made = dict(zip([w[0] for w in wanted], st.tabs([w[1] for w in wanted])))
+    tab_invest, tab_skin, tab_title = made.get("invest"), made.get("skins"), made.get("titles")
+
+    if tab_invest is not None:
+        with tab_invest:
+            iv.render_invest(data, nick, today)
 
     def wallet_card():
         md(ui.frag(ui.section("상점", "🛒")))
@@ -369,13 +379,15 @@ def render_shop(data, nick, today):
             f'<div class="s">구매하면 현금에서 빠지고, 이번 시즌 수익률에도 반영돼요. 사 둔 스킨·칭호는 다음 시즌에도 유지돼요.</div></div>'
         )
 
-    with tab_skin:
-        wallet_card()
-        _item_cards(data, nick, "skin", today, account, cash)
+    if tab_skin is not None:
+        with tab_skin:
+            wallet_card()
+            _item_cards(data, nick, "skin", today, account, cash)
 
-    with tab_title:
-        wallet_card()
-        _item_cards(data, nick, "title", today, account, cash)
+    if tab_title is not None:
+        with tab_title:
+            wallet_card()
+            _item_cards(data, nick, "title", today, account, cash)
 
 
 # ---------------------------------------------------------------
