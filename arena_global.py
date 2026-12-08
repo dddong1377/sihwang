@@ -334,3 +334,25 @@ def coin_orderbook(code):
         return {"asks": [[float(u["ask_price"]), float(u["ask_size"])] for u in units[:8]], "bids": [[float(u["bid_price"]), float(u["bid_size"])] for u in units[:8]]}
     except Exception:
         return None
+
+
+def regular_session(code, now=None):
+    """주식(국내 6자리·해외 티커)의 정규장 여부. (열림 여부, 안내 문구). 휴장일은 알 수 없어 평일 시간만 봐요."""
+
+    import re
+    from zoneinfo import ZoneInfo
+
+    code = str(code or "")
+
+    if re.fullmatch(r"\d{6}", code):
+        zone, start, end, label = "Asia/Seoul", (9, 0), (15, 30), "한국 정규장 09:00~15:30"
+    elif is_symbol(code):
+        zone, start, end, label = "America/New_York", (9, 30), (16, 0), "미국 정규장 09:30~16:00(뉴욕 시간, 한국은 보통 밤 11:30~새벽 6시)"
+    else:
+        return True, ""
+
+    t = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(ZoneInfo(zone))
+    minutes = t.hour * 60 + t.minute
+    ok = t.weekday() < 5 and start[0] * 60 + start[1] <= minutes < end[0] * 60 + end[1]
+
+    return ok, "" if ok else f"롱·숏(레버리지)은 정규장에서만 가능해요. ({label})"
