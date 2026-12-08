@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
+import arena_flags as flags
 import arena_global as glb
 import arena_index as ix
 import arena_margin as mg
@@ -148,6 +149,15 @@ def apply_margin_open(data, key, year, month, order, now_text):
     if not data["users"].get(key):
         return "회원 정보를 찾지 못했습니다."
 
+    if not flags.on(data, "margin"):
+        return flags.off_text("margin")
+
+    if idx and not flags.on(data, "index"):
+        return flags.off_text("index")
+
+    if not idx and glb.is_symbol(code) and not flags.on(data, "overseas"):
+        return flags.off_text("overseas")
+
     if not idx:
         open_now, why = glb.regular_session(code)
 
@@ -183,6 +193,12 @@ def apply_order(data, key, year, month, order, now_text):
 
     if not data["users"].get(key):
         return "회원 정보를 찾지 못했습니다."
+
+    if not flags.on(data, "invest"):
+        return flags.off_text("invest")
+
+    if side == "buy" and glb.is_symbol(code) and not flags.on(data, "overseas"):
+        return flags.off_text("overseas")
 
     entry = data.setdefault("invest", {}).setdefault(key, {})
     trades = entry.setdefault("trades", [])
@@ -253,6 +269,9 @@ def add_pending(data, key, code, name, side, qty, trigger, price, now_text, mode
 
     if not data["users"].get(key):
         return "회원 정보를 찾지 못했습니다."
+
+    if not flags.on(data, "pending"):
+        return flags.off_text("pending")
 
     rows = data.setdefault("invest", {}).setdefault(key, {}).setdefault("pending", [])
 
