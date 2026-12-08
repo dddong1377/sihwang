@@ -82,6 +82,14 @@ def _spent(data, key, month_text):
     return [(str(row.get("at", ""))[:10], int(row.get("cost", 0))) for row in log if str(row.get("month", "")) == month_text]
 
 
+def _adjusts(data, key, month_text):
+    """관리자가 그 달에 넣거나 뺀 돈 [(시각, 금액, 메모)]."""
+
+    rows = ((data.get("shop") or {}).get(key) or {}).get("adjust") or []
+
+    return [(str(r.get("at", "")), int(r.get("amount", 0)), str(r.get("note", ""))) for r in rows if str(r.get("month", "")) == month_text]
+
+
 def season_account(data, key, year, month):
     """한 시즌(달)의 계좌.
 
@@ -112,10 +120,11 @@ def season_account(data, key, year, month):
         curve.append((day[5:].replace("-", "/"), equity))
 
     spent = sum(cost for _, cost in spends)
-    balance = START + pnl_total - spent
+    adjust = sum(amount for _, amount, _ in _adjusts(data, key, month_text))
+    balance = START + pnl_total - spent + adjust
 
     return {
-        "start": START, "pnl": pnl_total, "spent": spent, "balance": balance,
+        "start": START, "pnl": pnl_total, "spent": spent, "adjust": adjust, "balance": balance,
         "ret": (balance - START) / START * 100, "invested": invested, "days": days, "curve": curve, "peak": peak,
     }
 
