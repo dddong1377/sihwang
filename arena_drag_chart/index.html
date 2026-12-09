@@ -79,6 +79,8 @@ function clampOff(n){const len=eff.length;return Math.max(-Math.floor(vis*.2),Ma
 function zoom(f,mx){const len=eff.length,cw=chartW(),bw=cw/vis,ir=len-1-off,ci=ir-vis+1+((mx==null?cw/2+8:mx)-8)/bw;vis=Math.max(15,Math.min(400,vis*f));const nbw=cw/vis,ir2=ci-((mx==null?cw/2+8:mx)-8)/nbw+vis-1;off=clampOff(len-1-ir2)}
 function pan(n){off=clampOff(off+n)}
 const OBW=()=>W<460?84:122,AXR=62,chartW=()=>W-OBW()-AXR-8;
+let _ic={k:"",cl:[],ma20:[],ma60:[],rsi:null,macd:null};
+function indic(C){const k=TF+"|"+C.length+"|"+C[0][0]+"|"+C[C.length-1][4];if(_ic.k!==k){const cl=C.map(c=>c[4]);_ic={k,cl,ma20:sma(cl,20),ma60:sma(cl,60),rsi:null,macd:null}}return _ic}
 // ---------- 그리기
 function pnlNow(h,px){const long=h.dir==="long";return h.real+(long?1:-1)*(px/h.pl-1)*A.lev*A.margin}
 function draw(){requestAnimationFrame(draw);if(!W)return;cx.clearRect(0,0,W,H);
@@ -87,8 +89,7 @@ function draw(){requestAnimationFrame(draw);if(!W)return;cx.clearRect(0,0,W,H);
   const px=A.last?A.last[1]:C[C.length-1][4],len=C.length,ir=len-1-off,start=ir-vis+1,bw=cw/vis;
   const lo0=Math.max(0,Math.floor(start)),hi0=Math.min(len-1,Math.ceil(ir)),V=C.slice(lo0,hi0+1);
   if(start<25&&M())load(unitOf(TF),true);
-  const X=i=>L+(i-start+.5)*bw,cl=C.map(c=>c[4]);
-  const ma20=sma(cl,20),ma60=sma(cl,60),bbS=ma20;
+  const X=i=>L+(i-start+.5)*bw,IC=indic(C),cl=IC.cl,ma20=IC.ma20,ma60=IC.ma60,bbS=ma20;
   const bbAt=i=>{if(i<19)return null;const m=bbS[i];let s=0;for(let j=i-19;j<=i;j++)s+=(cl[j]-m)**2;s=Math.sqrt(s/20);return[m-2*s,m+2*s]};
   let hi=-1e18,lo=1e18;V.forEach(c=>{hi=Math.max(hi,c[2]);lo=Math.min(lo,c[3])});if(off<=0){hi=Math.max(hi,px);lo=Math.min(lo,px)}
   if(IND.bb)for(let i=lo0;i<=hi0;i++){const b=bbAt(i);if(b){hi=Math.max(hi,b[1]);lo=Math.min(lo,b[0])}}
@@ -123,8 +124,8 @@ function draw(){requestAnimationFrame(draw);if(!W)return;cx.clearRect(0,0,W,H);
   cx.fillStyle="#ff5d73";cx.fillRect(right+1,py-8,R-2,16);cx.fillStyle="#fff";cx.font="800 10.5px "+MONO;cx.textAlign="left";cx.fillText(fmtP(px),right+5,py+4);
   // 보조 패널
   if(sub){const top2=H-sub+2,h=sub-26;cx.strokeStyle="#16301f";cx.strokeRect(L,top2,cw,h);
-    if(IND.rsi){const r=rsi(cl);cx.fillStyle="#4f6a5d";cx.font="9px "+MONO;cx.textAlign="left";cx.fillText("RSI 14",L+4,top2+10);[30,70].forEach(v=>{const y=top2+h*(1-v/100);cx.setLineDash([2,3]);cx.strokeStyle="#2a3a33";cx.beginPath();cx.moveTo(L,y);cx.lineTo(right,y);cx.stroke();cx.setLineDash([])});cx.beginPath();let st=false;for(let i=lo0;i<=hi0;i++){if(r[i]==null)continue;const y=top2+h*(1-r[i]/100);st?cx.lineTo(X(i),y):cx.moveTo(X(i),y);st=true}cx.strokeStyle="#ffd23f";cx.lineWidth=1.3;cx.stroke()}
-    if(IND.macd){const e12=ema(cl,12),e26=ema(cl,26),ml=e12.map((v,i)=>v-e26[i]),sg=ema(ml,9),hs=ml.map((v,i)=>v-sg[i]),mm=Math.max(...hs.slice(lo0,hi0+1).map(Math.abs),1e-9);cx.fillStyle="#4f6a5d";cx.font="9px "+MONO;cx.textAlign="left";cx.fillText("MACD",L+4,top2+10);for(let i=lo0;i<=hi0;i++){const v=hs[i];cx.fillStyle=v>=0?"rgba(255,93,115,.6)":"rgba(90,162,255,.6)";const hh=v/mm*(h/2-4);cx.fillRect(X(i)-bw*.3,top2+h/2-Math.max(hh,0),Math.max(bw*.6,1),Math.abs(hh))}}}
+    if(IND.rsi){const r=IC.rsi||(IC.rsi=rsi(cl));cx.fillStyle="#4f6a5d";cx.font="9px "+MONO;cx.textAlign="left";cx.fillText("RSI 14",L+4,top2+10);[30,70].forEach(v=>{const y=top2+h*(1-v/100);cx.setLineDash([2,3]);cx.strokeStyle="#2a3a33";cx.beginPath();cx.moveTo(L,y);cx.lineTo(right,y);cx.stroke();cx.setLineDash([])});cx.beginPath();let st=false;for(let i=lo0;i<=hi0;i++){if(r[i]==null)continue;const y=top2+h*(1-r[i]/100);st?cx.lineTo(X(i),y):cx.moveTo(X(i),y);st=true}cx.strokeStyle="#ffd23f";cx.lineWidth=1.3;cx.stroke()}
+    if(IND.macd){const hs=IC.macd||(IC.macd=(()=>{const e12=ema(cl,12),e26=ema(cl,26),ml=e12.map((v,i)=>v-e26[i]),sg=ema(ml,9);return ml.map((v,i)=>v-sg[i])})()),mm=Math.max(...hs.slice(lo0,hi0+1).map(Math.abs),1e-9);cx.fillStyle="#4f6a5d";cx.font="9px "+MONO;cx.textAlign="left";cx.fillText("MACD",L+4,top2+10);for(let i=lo0;i<=hi0;i++){const v=hs[i];cx.fillStyle=v>=0?"rgba(255,93,115,.6)":"rgba(90,162,255,.6)";const hh=v/mm*(h/2-4);cx.fillRect(X(i)-bw*.3,top2+h/2-Math.max(hh,0),Math.max(bw*.6,1),Math.abs(hh))}}}
   // 호가창
   drawBook(right+R+4,padT-6,OW-4,H-bot-padT+6,px);
   // 헤더
