@@ -389,7 +389,15 @@ def _render_official(st, now):
             )
 
             if row["prize"]:
-                st.write({k: v for k, v in row["prize"].items()})
+                body = "".join(
+                    f'<tr><td style="padding:5px 8px">{rank}등</td><td style="padding:5px 8px;text-align:right">{(v["count"] if v["count"] is not None else 0):,}명</td>'
+                    f'<td style="padding:5px 8px;text-align:right">{(v["amount"] or 0):,}원</td></tr>' for rank, v in sorted(row["prize"].items())
+                )
+                st.markdown(
+                    '<table style="width:100%;border-collapse:collapse;font-size:13px;color:#e9e9ee;margin-top:8px"><thead><tr style="color:#9e9ea6"><th style="text-align:left;padding:5px 8px">등수</th>'
+                    f'<th style="text-align:right;padding:5px 8px">당첨자</th><th style="text-align:right;padding:5px 8px">1인당 당첨금</th></tr></thead><tbody>{body}</tbody></table>',
+                    unsafe_allow_html=True,
+                )
         else:
             st.warning(f"{n}회 당첨번호를 불러오지 못했어요. ({note or '알 수 없는 오류'})")
             st.caption("동행복권이 이 앱 서버의 접속을 막았거나 아직 집계 전일 수 있어요. 잠시 뒤 다시 시도해 주세요.")
