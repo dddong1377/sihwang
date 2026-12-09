@@ -11,6 +11,7 @@ import html as _html
 import json
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
@@ -29,7 +30,7 @@ def latest_estimate(today):
 
 
 def _get(url):
-    response = requests.get(url, headers=HEAD, timeout=8)
+    response = requests.get(url, headers=HEAD, timeout=(3, 4))
     text = response.text.strip()
 
     if response.status_code != 200:
@@ -140,7 +141,7 @@ def _ety(round_no=None):
 
     for url in urls:
         try:
-            response = requests.get(url, headers=HEAD, timeout=8)
+            response = requests.get(url, headers=HEAD, timeout=(3, 4))
             last = response.text[:800]
             row = parse_ety(response.text)
 
@@ -172,44 +173,72 @@ def latest_round(today):
 
 
 def lotto(round_no):
-    """(행 또는 None, 안내 문구, 원본 일부). 공식 주소가 막혀 있으면 공개 미러로 대신 읽어요."""
-
-    errors, raw = [], ""
+    """(행 또는 None, 안내 문구, 원본 일부). 여러 주소를 동시에 불러서 먼저 되는 것(우선순위 순)을 써요."""
 
     stamp = int(time.time() * 1000)
 
-    for url in (
-        f"{BASE}/lt645/selectPstLt645Info.do?srchLtEpsd={round_no}&_={stamp}",   # 현재 공식 주소 (data.list[0])
-        f"{BASE}/common.do?method=getLottoNumber&drwNo={round_no}",              # 예전 주소
-        f"{BASE}/lt645/selectPstLt645InfoNew.do?srchDir=center&srchLtEpsd={round_no}",
-    ):
-        try:
+    def official(url):
+        def run():
             payload, text = _get(url)
-            raw = text[:1500]
             row = parse_lotto(payload).get(round_no)
 
-            if row:
-                return row, "", raw
+            if not row:
+                raise RuntimeError("응답에 그 회차가 없어요")
 
-            errors.append("응답에 그 회차가 없어요")
-        except Exception as error:
-            errors.append(str(error)[:60])
+            return row, text[:1500]
 
-    try:   # 공식 주소 접속이 안 될 때: 공개 미러
+        return run
+
+    def mirror():
         payload, text = _get(f"{MIRROR}/{round_no}.json")
         row = _mirror_row(payload)
 
-        if row:
-            return row, "", text[:1500]
-    except Exception as error:
-        errors.append("미러: " + str(error)[:50])
+        if not row:
+            raise RuntimeError("미러에 그 회차가 없어요")
 
-    row, text = _ety(round_no)   # 마지막 수단: ety.kr 화면
+        return row, text[:1500]
+
+    def ety():
+        row, text = _ety(round_no)
+
+        if not row:
+            raise RuntimeError("ety.kr 에서 읽지 못했어요")
+
+        return row, text
+
+    jobs = [
+        official(f"{BASE}/lt645/selectPstLt645Info.do?srchLtEpsd={round_no}&_={stamp}"),
+        official(f"{BASE}/common.do?method=getLottoNumber&drwNo={round_no}"),
+        mirror,
+        ety,
+    ]
+    row, raw, errors = _first_ok(jobs)
 
     if row:
-        return row, "", text
+        return row, "", raw
 
-    return None, "동행복권 서버가 이 앱 서버의 접속을 받지 않아요(해외 서버 차단으로 보여요). " + " / ".join(errors)[:160], raw
+    return None, "동행복권 서버가 이 앱 서버의 접속을 받지 않아요(해외 서버 차단으로 보여요). " + " / ".join(errors)[:160], ""
+
+
+def _first_ok(jobs, wait=6.0):
+    """jobs 를 한꺼번에 시작해서, 우선순위가 높은 것부터 성공한 첫 결과를 돌려줘요. (결과, 원본, 오류들)"""
+
+    pool = ThreadPoolExecutor(max_workers=max(1, len(jobs)))
+    futures = [pool.submit(job) for job in jobs]
+    errors = []
+    end = time.time() + wait
+
+    try:
+        for future in futures:
+            try:
+                result = future.result(timeout=max(0.1, end - time.time()))
+                return result[0], result[1], errors
+            except Exception as error:
+                errors.append(str(error)[:50])
+    finally:
+        pool.shutdown(wait=False)
+
+    return None, "", errors
 
 
 def parse_pension(payload):
@@ -244,16 +273,19 @@ def parse_pyony(page_html):
 
     for i, m in enumerate(heads):
         chunk = text[m.end(): heads[i + 1].start() if i + 1 < len(heads) else len(text)]
-        seqs = re.findall(r"(?<!\d)\d(?:\s+\d){5}(?!\d)", chunk)
+        pat = r"(?<!\d)\d(?:\s+\d){5}(?!\d)"
+        seqs = re.findall(pat, chunk)
         grp = re.search(r"(\d)\s*조", chunk)
 
         if not seqs or not grp:
             continue
 
         rows = [("1", grp.group(1), re.sub(r"\s+", "", seqs[0]))]
+        cut = chunk.find("보너스")
+        bonus = re.search(pat, chunk[cut:]) if cut >= 0 else None   # 2등(1등 번호와 같은 숫자)이 중간에 있어도 '보너스' 뒤의 번호를 써요
 
-        if len(seqs) > 1:
-            rows.append(("보너스", "", re.sub(r"\s+", "", seqs[1])))
+        if bonus:
+            rows.append(("보너스", "", re.sub(r"\s+", "", bonus.group(0))))
 
         out.append({"round": int(m.group(1)), "date": f"{m.group(2)}-{int(m.group(3)):02d}-{int(m.group(4)):02d}", "rows": rows})
 
@@ -261,28 +293,71 @@ def parse_pyony(page_html):
 
 
 def pension():
-    """(회차 목록, 안내 문구, 원본 일부). 공식 주소가 막혀 있으면 pyony.com 에서 읽어요."""
+    """(회차 목록, 안내 문구, 원본 일부). 공식 주소와 pyony.com 을 동시에 불러서 공식이 되면 공식을 써요."""
 
-    note = ""
-
-    try:
+    def official():
         payload, text = _get(f"{BASE}/pt720/selectPstPt720WnList.do")
         rows = parse_pension(payload)
 
-        if rows:
-            return rows, "", text[:1500]
+        if not rows:
+            raise RuntimeError("공식 응답을 읽지 못했어요")
 
-        note = "공식 응답을 읽지 못했어요"
-    except Exception as error:
-        note = str(error)[:60]
+        return rows, text[:1500]
 
-    try:
-        response = requests.get("https://pyony.com/lotto720/rounds/", headers=HEAD, timeout=8)
+    def pyony():
+        response = requests.get("https://pyony.com/lotto720/rounds/", headers=HEAD, timeout=(3, 4))
         rows = parse_pyony(response.text)
 
-        if rows:
-            return rows, "공식 사이트 접속이 안 돼 pyony.com(연금복권 번호 모음 사이트)에서 읽어 왔어요. 1등·보너스 번호만 보여요.", response.text[:800]
-    except Exception as error:
-        note += " / pyony: " + str(error)[:50]
+        if not rows:
+            raise RuntimeError("pyony 응답을 읽지 못했어요")
 
-    return [], note, ""
+        return rows, response.text[:800]
+
+    pool = ThreadPoolExecutor(max_workers=2)
+    futures = [("", pool.submit(official)), ("공식 사이트 접속이 안 돼 pyony.com(연금복권 번호 모음 사이트)에서 읽어 왔어요.", pool.submit(pyony))]
+    errors = []
+    end = time.time() + 6.0
+
+    try:
+        for note, future in futures:
+            try:
+                rows, raw = future.result(timeout=max(0.1, end - time.time()))
+
+                return rows, note, raw
+            except Exception as error:
+                errors.append(str(error)[:50])
+    finally:
+        pool.shutdown(wait=False)
+
+    return [], " / ".join(errors)[:120], ""
+
+
+# ---------------------------------------------------------------
+# 앱 전체가 함께 쓰는 짧은 기억 (성공 10분 · 실패 1분). 실패한 주소를 계속 두드려 화면이 느려지지 않게 해요.
+# ---------------------------------------------------------------
+
+_MEMO = {}
+
+
+def memo(key, make, ok, ttl_ok=600, ttl_fail=60):
+    hit = _MEMO.get(key)
+
+    if hit and time.time() - hit[0] < hit[1]:
+        return hit[2]
+
+    value = make()
+    _MEMO[key] = (time.time(), ttl_ok if ok(value) else ttl_fail, value)
+
+    return value
+
+
+def cached_lotto(round_no):
+    return memo(("lotto", round_no), lambda: lotto(round_no), lambda v: bool(v[0]))
+
+
+def cached_pension():
+    return memo(("pension",), pension, lambda v: bool(v[0]))
+
+
+def cached_latest(today):
+    return memo(("latest", today), lambda: latest_round(today), lambda v: True, ttl_ok=300)

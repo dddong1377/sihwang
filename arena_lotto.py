@@ -241,52 +241,50 @@ def render(data, nick, now=None):
         '정규 당첨자가 없으면 한도가 남은 참여자 중 1명이 <b>행운 당첨</b>으로 뽑혀요.</div>',
         unsafe_allow_html=True,
     )
-    comp = _component()
-    tabs = st.tabs(["☀ 일일 로또", "▦ 주간 로또", "📜 결과·내 기록", "🏛 동행복권"])
+    view = st.radio("로또 화면", ["☀ 일일", "▦ 주간", "📜 결과·내 기록", "🏛 동행복권"], horizontal=True, key="lotto_view", label_visibility="collapsed")
 
-    for tab, kind in zip(tabs[:2], ("daily", "weekly")):
-        with tab:
-            rid = next_round(kind, now)
-            mine = ((box.get("entries") or {}).get(f"{kind}:{rid}") or {}).get(key)
-            prizes = PRIZES[kind]
-            st.markdown(
-                f"**{KINDS[kind]}** · 다음 추첨 {rid[5:].replace('-', '/')} {DRAW_HOUR}:00 · 참여자 {len((box.get('entries') or {}).get(f'{kind}:{rid}') or {})}명<br>"
-                + " · ".join(f"{i + 1}등 {p:,}원" for i, p in enumerate(prizes)),
-                unsafe_allow_html=True,
-            )
+    if view in ("☀ 일일", "▦ 주간"):
+        kind = "daily" if view == "☀ 일일" else "weekly"
+        comp = _component()
+        rid = next_round(kind, now)
+        mine = ((box.get("entries") or {}).get(f"{kind}:{rid}") or {}).get(key)
+        prizes = PRIZES[kind]
+        st.markdown(
+            f"**{KINDS[kind]}** · 다음 추첨 {rid[5:].replace('-', '/')} {DRAW_HOUR}:00 · 참여자 {len((box.get('entries') or {}).get(f'{kind}:{rid}') or {})}명<br>"
+            + " · ".join(f"{i + 1}등 {p:,}원" for i, p in enumerate(prizes)),
+            unsafe_allow_html=True,
+        )
 
-            if comp is None:
-                st.error("로또 화면 파일(arena_lotto_pick/index.html)을 찾지 못했어요. 폴더째 올려 주세요.")
-                continue
+        if comp is None:
+            st.error("로또 화면 파일(arena_lotto_pick/index.html)을 찾지 못했어요. 폴더째 올려 주세요.")
+            return
 
-            ev = comp(
-                kind=kind, rid=rid, mine=(mine or {}).get("games"), mine_mode=(mine or {}).get("mode"),
-                label=KINDS[kind], key=f"lotto_{kind}", default=None,
-            )
-            done = st.session_state.setdefault("lotto_done", set())
+        ev = comp(
+            kind=kind, rid=rid, mine=(mine or {}).get("games"), mine_mode=(mine or {}).get("mode"),
+            label=KINDS[kind], key=f"lotto_{kind}", default=None,
+        )
+        done = st.session_state.setdefault("lotto_done", set())
 
-            if ev and ev.get("id") and ev["id"] not in done and not mine:
-                done.add(ev["id"])
-                result = {}
+        if ev and ev.get("id") and ev["id"] not in done and not mine:
+            done.add(ev["id"])
+            result = {}
 
-                def mutate(d):
-                    ok, msg = register(d, key, nick, ev.get("kind"), ev.get("rid"), ev.get("games"), ev.get("mode"), datetime.datetime.now(KST))
-                    result["ok"], result["msg"] = ok, msg
+            def mutate(d):
+                ok, msg = register(d, key, nick, ev.get("kind"), ev.get("rid"), ev.get("games"), ev.get("mode"), datetime.datetime.now(KST))
+                result["ok"], result["msg"] = ok, msg
 
-                try:
-                    store.update(mutate)
-                except Exception as error:
-                    result = {"ok": False, "msg": f"저장 실패: {str(error)[:100]}"}
+            try:
+                store.update(mutate)
+            except Exception as error:
+                result = {"ok": False, "msg": f"저장 실패: {str(error)[:100]}"}
 
-                (st.success if result["ok"] else st.error)(result["msg"])
+            (st.success if result["ok"] else st.error)(result["msg"])
 
-                if result["ok"]:
-                    st.rerun()
-
-    with tabs[2]:
+            if result["ok"]:
+                st.rerun()
+    elif view == "📜 결과·내 기록":
         _render_results(data, key, st)
-
-    with tabs[3]:
+    else:
         try:
             _render_official(st, now)
         except Exception as error:
@@ -350,99 +348,138 @@ def _render_results(data, key, st):
 
 
 # ---------------------------------------------------------------
-# 동행복권 공식 당첨번호 (로또 6/45 · 연금복권 720+)
+# 동행복권 공식 당첨번호: 로또 6/45 · 연금복권 720+ 를 카드 두 장으로 한 화면에
 # ---------------------------------------------------------------
 
-_LATEST = [None]
+_BALL = [(10, "#e09b00"), (20, "#0a64c8"), (30, "#d94040"), (40, "#707482"), (45, "#2f9e44")]
+_DIGIT = ["#e5531e", "#f08c00", "#f5c000", "#2a9fe0", "#9a6fd6", "#aaaaaf"]
 
 
-def _latest(dhl, today):
-    return _LATEST[0](today) if _LATEST[0] else dhl.latest_estimate(today)
+def _lotto_ball(n):
+    color = next(c for top, c in _BALL if n <= top)
+
+    return (f'<span style="display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;margin:2px;font-weight:900;font-size:14px;color:#fff;background:{color}">{n}</span>')
 
 
-def _official_cache():
-    import streamlit as st
+def _digit_ball(d, i):
+    return (f'<span style="display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;margin:2px;font-weight:900;font-size:15px;'
+            f'color:#e9e9ee;border:3px solid {_DIGIT[i % 6]};background:#101013">{d}</span>')
 
-    import arena_dhl as dhl
 
-    @st.cache_data(ttl=600, show_spinner=False)
-    def lotto(n):
-        return dhl.lotto(n)
+def _eok(value):
+    return f"{value / 1e8:,.1f}억원"
 
-    @st.cache_data(ttl=600, show_spinner=False)
-    def latest(today):
-        return dhl.latest_round(today)
 
-    @st.cache_data(ttl=600, show_spinner=False)
-    def pension():
-        return dhl.pension()
+def _nav(st, key, label_html, can_prev, can_next):
+    """카드 위쪽: ‹ [회차·날짜] › . (이전=더 옛날 회차)"""
 
-    _LATEST[0] = latest
+    left, mid, right = st.columns([1, 3, 1], vertical_alignment="center")
+    prev = left.button("‹", key=f"{key}_prev", disabled=not can_prev, use_container_width=True)
+    nxt = right.button("›", key=f"{key}_next", disabled=not can_next, use_container_width=True)
+    mid.markdown(label_html, unsafe_allow_html=True)
 
-    return dhl, lotto, pension
+    return prev, nxt
 
 
 def _render_official(st, now):
-    dhl, lotto, pension = _official_cache()
-    kind = st.radio("복권", ["로또 6/45", "연금복권 720+"], horizontal=True, key="dhl_kind", label_visibility="collapsed")
+    import arena_dhl as dhl
 
-    if kind == "로또 6/45":
-        latest = _latest(dhl, now.date())
-        n = int(st.number_input("조회 회차", min_value=1, max_value=latest + 1, value=latest, step=1, key="dhl_round"))
-        row, note, raw = lotto(n)
+    today = now.date()
+    latest = dhl.cached_latest(today)
+    st.session_state.setdefault("dhl_lotto_n", latest)
+    st.session_state.setdefault("dhl_pen_i", 0)
+    n = min(max(1, st.session_state["dhl_lotto_n"]), latest + 1)
+    rows, pnote, praw = dhl.cached_pension()
+    pi = min(max(0, st.session_state["dhl_pen_i"]), max(0, len(rows) - 1))
+    left, right = st.columns(2, gap="medium")
+
+    with left:
+        card_l = st.container(border=True)
+
+    with right:
+        card_r = st.container(border=True)
+
+    # 이동 버튼은 카드 안에서 먼저 처리(누르면 번호만 바꾸고 다시 그려요)
+    with card_l:
+        st.markdown('<div style="text-align:center;font-size:20px;font-weight:900;color:#e9e9ee">Lotto <span style="color:#2f9e44">6/45</span></div>', unsafe_allow_html=True)
+        row, note, raw = dhl.cached_lotto(n)
+        title = f'<div style="text-align:center"><div style="font-size:17px;font-weight:800;color:#fff">{n}회</div><div style="font-size:12px;color:#9e9ea6">{(row or {}).get("date", "")}</div></div>'
+        p, nx = _nav(st, "dhl_l", title, n > 1, n < latest)
+
+        if p:
+            st.session_state["dhl_lotto_n"] = n - 1
+            st.rerun()
+
+        if nx:
+            st.session_state["dhl_lotto_n"] = n + 1
+            st.rerun()
 
         if row:
-            mine = ""
+            balls = "".join(_lotto_ball(x) for x in row["nums"]) + '<span style="margin:0 4px;color:#9e9ea6;font-size:20px">+</span>' + _lotto_ball(row["bonus"])
+            first = row["prize"].get(1)
+            big = ""
+
+            if first and first["amount"]:
+                total = (first["count"] or 0) * first["amount"]
+                big = (f'<div style="text-align:center;margin-top:10px;font-size:11.5px;color:#9e9ea6">1등 당첨금</div>'
+                       f'<div style="text-align:center;font-size:22px;font-weight:900;color:#fff">{_eok(total) if total else _eok(first["amount"])}'
+                       f'<span style="font-size:12px;font-weight:600;color:#9e9ea6"> ({first["count"] or 0}명/{_eok(first["amount"])})</span></div>')
+
+            st.markdown(f'<div style="text-align:center;margin:10px 0 2px">{balls}</div>{big}', unsafe_allow_html=True)
+
+            if len(row["prize"]) > 1:
+                with st.expander("등수별 당첨금"):
+                    st.markdown(
+                        "".join(f'<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0;color:#e9e9ee"><span>{r}등</span><span>{(v["count"] or 0):,}명 · {(v["amount"] or 0):,}원</span></div>'
+                                for r, v in sorted(row["prize"].items())),
+                        unsafe_allow_html=True,
+                    )
+        else:
+            st.warning("불러오지 못했어요.")
+            st.caption(note or "알 수 없는 오류")
+
+        st.link_button("추첨결과 상세", f"https://www.dhlottery.co.kr/lt645/result?ltEpsd={n}", use_container_width=True)
+
+    with card_r:
+        st.markdown('<div style="text-align:center;font-size:20px;font-weight:900;color:#e9e9ee">연금복권 <span style="color:#ec4899">720+</span></div>', unsafe_allow_html=True)
+
+        if rows:
+            g = rows[pi]
+            title = f'<div style="text-align:center"><div style="font-size:17px;font-weight:800;color:#fff">{g["round"]}회</div><div style="font-size:12px;color:#9e9ea6">{g["date"]}</div></div>'
+            p, nx = _nav(st, "dhl_p", title, pi < len(rows) - 1, pi > 0)
+
+            if p:
+                st.session_state["dhl_pen_i"] = pi + 1
+                st.rerun()
+
+            if nx:
+                st.session_state["dhl_pen_i"] = pi - 1
+                st.rerun()
+
+            lines = ""
+
+            for label, group, number in g["rows"]:
+                name = f"{label}등" if str(label).isdigit() else label
+                digits = "".join(_digit_ball(d, i) for i, d in enumerate(number))
+                grp = (f'<span style="display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;margin:2px;font-weight:900;font-size:14px;color:#cfcfd6;border:3px solid #6b6b73">{group}</span>'
+                       '<span style="font-size:11px;color:#9e9ea6;margin:0 4px 0 1px">조</span>') if group else '<span style="font-size:11px;color:#9e9ea6;margin:0 6px">각조</span>'
+                lines += f'<div style="display:flex;align-items:center;gap:6px;margin:6px 0"><span style="width:44px;font-size:12.5px;color:#c8c8ce">{name}</span>{grp}{digits}</div>'
+
             st.markdown(
-                f'<div style="border:1px solid #2f2f36;border-radius:14px;background:#141417;padding:12px">'
-                f'<div style="font-size:13px;color:#9e9ea6">제 {row["round"]}회 · {row["date"]}</div>'
-                f'<div style="margin:8px 0">{_balls(row["nums"], row["bonus"])}</div>'
-                '<div style="font-size:11.5px;color:#9e9ea6">파란색: 당첨번호 · 보라색: 보너스 번호</div></div>',
+                f'<div style="margin:10px 0 2px">{lines}</div>'
+                '<div style="text-align:center;margin-top:10px;font-size:11.5px;color:#9e9ea6">1등 당첨금</div>'
+                '<div style="text-align:center;font-size:20px;font-weight:900;color:#fff">월 700<span style="font-size:13px">만원</span> <span style="color:#9e9ea6">×</span> 20<span style="font-size:13px">년</span></div>',
                 unsafe_allow_html=True,
             )
+            st.link_button("추첨결과 상세", f"https://www.dhlottery.co.kr/pt720/result?psltEpsd={g['round']}", use_container_width=True)
 
-            if row["prize"]:
-                body = "".join(
-                    f'<tr><td style="padding:5px 8px">{rank}등</td><td style="padding:5px 8px;text-align:right">{(v["count"] if v["count"] is not None else 0):,}명</td>'
-                    f'<td style="padding:5px 8px;text-align:right">{(v["amount"] or 0):,}원</td></tr>' for rank, v in sorted(row["prize"].items())
-                )
-                st.markdown(
-                    '<table style="width:100%;border-collapse:collapse;font-size:13px;color:#e9e9ee;margin-top:8px"><thead><tr style="color:#9e9ea6"><th style="text-align:left;padding:5px 8px">등수</th>'
-                    f'<th style="text-align:right;padding:5px 8px">당첨자</th><th style="text-align:right;padding:5px 8px">1인당 당첨금</th></tr></thead><tbody>{body}</tbody></table>',
-                    unsafe_allow_html=True,
-                )
+            if pnote:
+                st.caption(pnote)
         else:
-            st.warning(f"{n}회 당첨번호를 불러오지 못했어요. ({note or '알 수 없는 오류'})")
-            st.caption("동행복권이 이 앱 서버의 접속을 막았거나 아직 집계 전일 수 있어요. 잠시 뒤 다시 시도해 주세요.")
+            st.warning("불러오지 못했어요.")
+            st.caption(pnote or "알 수 없는 오류")
 
-        if raw and st.toggle("원본 응답 보기", key="dhl_raw1"):
-            st.code(raw, language="json")
+    st.caption("출처: 동행복권 공식 사이트(접속이 안 되면 공개 미러·외부 사이트로 대신 읽어요). 이 앱의 MTNW 로또와는 별개의 실제 복권 번호예요. 10분 동안 기억해 둬요.")
 
-        st.caption("출처: 동행복권 공식 사이트. 이 앱의 MTNW 로또와는 별개의 실제 복권 번호예요.")
-        return
-
-    rows, note, raw = pension()
-
-    if not rows:
-        st.warning(f"연금복권 720+ 결과를 불러오지 못했어요. ({note or '알 수 없는 오류'})")
-        st.caption("동행복권이 이 앱 서버의 접속을 막았을 수 있어요.")
-    else:
-        if note:
-            st.caption(note)
-
-        rounds = [r["round"] for r in rows]
-        pick = st.selectbox("회차", rounds, key="dhl_pround", format_func=lambda r: f"제 {r}회")
-        g = next(r for r in rows if r["round"] == pick)
-        lines = "".join(
-            f'<div style="padding:6px 0;border-top:1px solid #26262c;font-size:14px;color:#e9e9ee"><b style="color:#ffd166">{(a + "등") if a.isdigit() else a or "당첨"}</b> '
-            f'{(b + "조 ") if b else ""}<span style="font-weight:900;letter-spacing:2px">{c}</span></div>' for a, b, c in g["rows"]
-        )
-        st.markdown(
-            f'<div style="border:1px solid #2f2f36;border-radius:14px;background:#141417;padding:12px"><div style="font-size:13px;color:#9e9ea6">제 {g["round"]}회 {g["date"]}</div>{lines}</div>',
-            unsafe_allow_html=True,
-        )
-
-    if raw and st.toggle("원본 응답 보기", key="dhl_raw2"):
-        st.code(raw, language="json")
-
-    st.caption("출처: 동행복권 공식 사이트(연금복권 720+). 등수·번호 표시는 응답 형식에 따라 달라질 수 있어요.")
+    if st.toggle("원본 응답 보기", key="dhl_raw"):
+        st.code((raw or "") + "\n---\n" + (praw or ""), language="json")

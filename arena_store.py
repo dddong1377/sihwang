@@ -5,6 +5,7 @@ Gist를 쓸 수 없으면 서버 임시 폴더에 저장합니다(앱 재시작 
 참가자가 20명 안팎인 베타용 구조이며, 저장 직전에 다시 읽어 합치는 방식으로 덮어쓰기를 줄입니다.
 """
 
+import copy
 import datetime
 import hashlib
 import hmac
@@ -13,6 +14,7 @@ import os
 import re
 import secrets
 import tempfile
+import time
 from zoneinfo import ZoneInfo
 
 import requests
@@ -159,11 +161,32 @@ def load():
     return _normalize(_read_local())
 
 
+_CACHE = {"t": 0.0, "data": None}
+
+
+def load_cached(max_age=3.0):
+    """화면을 그릴 때만 쓰는 읽기: 3초 안에 또 읽으면 저장소(Gist)를 다시 부르지 않고 복사본을 돌려줘요.
+    저장(save)이 일어나면 바로 버려지고, 고쳐서 저장할 때(update)는 항상 새로 읽어요."""
+
+    now = time.time()
+
+    if _CACHE["data"] is not None and now - _CACHE["t"] < max_age:
+        return copy.deepcopy(_CACHE["data"])
+
+    data = load()
+    _CACHE["t"], _CACHE["data"] = now, copy.deepcopy(data)
+
+    return data
+
+
 def save(data):
+    _CACHE["data"] = None
     _write_local(data)
 
     if _gist_ready():
         _write_gist(data)  # 실패하면 예외를 올려 저장 실패를 알 수 있게 함
+
+    _CACHE["data"] = None
 
 
 def update(mutator):
@@ -270,4 +293,3 @@ def verify(data, nick, pin, now=None):
         return False, f"PIN을 {MAX_FAILS}번 틀려 {LOCK_MINUTES}분간 잠금됩니다."
 
     return False, f"PIN이 맞지 않습니다. ({user['fails']}/{MAX_FAILS})"
-

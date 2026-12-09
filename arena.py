@@ -127,7 +127,7 @@ def ensure_round(day):
     """(data, 오류 문구). 대결일의 대진이 없으면 시가총액 상위 종목에서 자동으로 만듭니다."""
 
     key = day.isoformat()
-    data = store.load()
+    data = store.load_cached()
 
     if key in data["rounds"]:
         return data, ""
@@ -152,7 +152,7 @@ def ensure_round(day):
     except Exception as error:
         return data, f"대진 저장 실패: {str(error)[:200]}"
 
-    return store.load(), ""
+    return store.load_cached(), ""
 
 
 def judge_pending(force=False, source="auto"):
@@ -1960,7 +1960,7 @@ def main():
 
     # 8시 전에는 대진을 만들지도 공개하지도 않습니다. (관리자 테스트 모드는 예외)
     if logic.phase(day, now) == "before" and not st.session_state.get("arena_admin"):
-        data, round_error = store.load(), ""
+        data, round_error = store.load_cached(), ""
     else:
         data, round_error = ensure_round(day)
 
@@ -1973,7 +1973,7 @@ def main():
 
     # 판정을 실제로 실행했을 때만(2분 간격) 결과가 바뀌었을 수 있으니 다시 읽음
     if st.session_state.get("arena_judge_at") != judged_at:
-        data = store.load()
+        data = store.load_cached()
         ui.set_avatars(data.get("users"))
         skins.set_equipped(data)
         apply_tiers(data)
@@ -1983,7 +1983,7 @@ def main():
 
         if flags.on(data, "lotto") and arena_lotto.due_rounds(data, now):
             store.update(lambda d: arena_lotto.settle(d, now))
-            data = store.load()
+            data = store.load_cached()
             ui.set_avatars(data.get("users"))
             skins.set_equipped(data)
             apply_tiers(data)
