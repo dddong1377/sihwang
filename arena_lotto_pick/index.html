@@ -41,43 +41,45 @@ button{font:inherit;cursor:pointer;border:0}button:disabled{opacity:.4;cursor:no
 <div id="app"></div>
 <script>
 const S=(t,x)=>window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:t},x||{}),"*");
-let A={kind:"daily",rid:"",mine:null,mine_mode:null,label:""};let st={mode:"auto",tickets:[],sent:false,rid:""};const $=id=>document.getElementById(id);
+let A={kind:"daily",rid:"",mine:null,mine_mode:null,label:""},st={mode:"auto",tickets:[],sent:false,rid:""},lastArgs="",lastH=0;const $=id=>document.getElementById(id),app=$("app");
 function sample(){const a=[];while(a.length<6){const n=1+Math.floor(Math.random()*45);if(!a.includes(n))a.push(n)}return a.sort((x,y)=>x-y)}
-const uid=()=>"t"+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const uid=()=>"t"+Date.now().toString(36)+Math.random().toString(36).slice(2,7),L=()=>!!(A.mine&&A.mine.length);
 const nt=()=>({id:uid(),nums:st.mode==="manual"?[]:sample(),confirmed:st.mode==="auto"});
-function reset(){st={mode:"auto",tickets:[],sent:false,rid:A.rid};st.tickets=[nt()]}
-function locked(){return !!(A.mine&&A.mine.length)}
-function render(){const L=locked();let tk=st.tickets;if(L)tk=A.mine.map((n,i)=>({id:"m"+i,nums:n.slice(),confirmed:true}));
-  const host=$("app");const man=st.mode==="manual"&&!L;
-  const same=[...tk].reverse().find(t=>t.confirmed&&t.nums.length===6),rem=5-tk.length;
-  host.innerHTML=`${L?`<div class="done">✓ 이번 회차 참여가 등록됐어요 · ${A.mine.length}게임 (${A.mine_mode==="manual"?"수동":"자동"})</div>`:""}
-  ${L?"":`<div class="panel"><div class="row"><div><b>번호 선택 방식</b><div class="hint">자동은 바로 표시, 수동은 용지에 직접 마킹해요.</div></div>
-  <div class="modebar"><button class="mode ${st.mode==="auto"?"active":""}" id="mA">자동 번호</button><button class="mode ${man?"active":""}" id="mM">수동 번호</button></div></div>
-  <div class="row" style="margin-top:12px"><div class="hint">${man?"종이 용지에 번호를 직접 마킹하고 '번호 확정'을 눌러 주세요.":"번호를 자동으로 만들어요."}</div>
-  <div class="controls"><button class="btn outline" id="add" ${tk.length>=5||st.sent?"disabled":""}>＋ 로또 추가</button><button class="btn" id="clr">전체 초기화</button></div></div>
-  <div class="same" id="same" style="display:${man?"flex":"none"}"><div><b style="font-size:13px">같은 번호로 수량 추가</b><div class="hint">${same?`기준: ${same.nums.join(" · ")} · 최대 ${Math.max(rem,0)}게임 더`:"수동 번호 6개를 확정하면 복제할 수 있어요."}</div></div>
-  <div class="controls"><div class="qty"><label class="hint" for="q">수량</label><input id="q" type="number" min="1" max="4" value="1"></div><button class="btn pink" id="sameBtn" ${!same||rem<=0?"disabled":""}>같은 번호로 추가</button></div></div></div>`}
-  <div class="tickets" id="tix"></div>
-  ${L?"":`<div class="sum"><div><span class="hint">게임 수</span><br><strong>${tk.length}게임</strong></div><div><span class="hint">확정</span><br><strong>${tk.filter(t=>t.confirmed).length}게임</strong></div><div><span class="hint">참여 비용</span><br><strong>무료</strong></div><div><span class="hint">회차별 최대</span><br><strong>5게임</strong></div></div>
-  <div class="row" style="margin-top:12px"><span class="hint">${st.sent?"등록 요청을 보냈어요…":"모든 용지를 확정해야 등록할 수 있어요. 등록 후에는 바꿀 수 없어요."}</span><button class="btn primary" id="sub" ${st.sent||tk.some(t=>!t.confirmed)?"disabled":""}>최종 참여 등록</button></div>`}`;
-  const th=$("tix");tk.forEach((t,i)=>{const c=document.createElement("article");c.className="ticket";const dis=L||t.confirmed||st.mode==="auto"||st.sent;
-    c.innerHTML=`<div class="th"><div class="logo">LOTTO <em>6/45</em></div><div class="kind">${A.kind.toUpperCase()}</div></div><div class="tr">${A.label} · ${A.rid.slice(5).replace("-","/")} 회차</div>
-    <div class="tm">선택 방식 : ${(L?A.mine_mode:st.mode)==="manual"?"수동":"자동"}<br>게임 번호 : ${String.fromCharCode(65+i)} 게임</div><div class="dash"></div>
-    <div class="gl">${String.fromCharCode(65+i)} 게임 · 1~45 중 6개</div>
-    <div class="balls">${Array.from({length:45},(_,j)=>`<button class="ball ${t.nums.includes(j+1)?"sel":""}" data-n="${j+1}" ${dis?"disabled":""} aria-label="${j+1}번">${j+1}</button>`).join("")}</div>
+function reset(){st={mode:"auto",tickets:[nt()],sent:false,rid:A.rid}}
+function html(){const lk=L(),tk=lk?A.mine.map((n,i)=>({nums:n.slice(),confirmed:true})):st.tickets,man=st.mode==="manual"&&!lk,mode=lk?A.mine_mode:st.mode;
+  const same=[...tk].reverse().find(t=>t.confirmed&&t.nums.length===6),rem=5-tk.length,dis0=st.sent;
+  let h=lk?`<div class="done">✓ 이번 회차 참여가 등록됐어요 · ${A.mine.length}게임 (${A.mine_mode==="manual"?"수동":"자동"})</div>`:`<div class="panel"><div class="row"><div><b>번호 선택 방식</b><div class="hint">자동은 바로 표시, 수동은 용지에 직접 마킹해요.</div></div>
+  <div class="modebar"><button class="mode ${st.mode==="auto"?"active":""}" data-act="auto">자동 번호</button><button class="mode ${man?"active":""}" data-act="manual">수동 번호</button></div></div>
+  <div class="row" style="margin-top:12px"><div class="hint">${man?"용지에 번호를 직접 마킹하고 '번호 확정'을 눌러 주세요.":"번호를 자동으로 만들어요."}</div>
+  <div class="controls"><button class="btn outline" data-act="add" ${tk.length>=5||dis0?"disabled":""}>＋ 로또 추가</button><button class="btn" data-act="clear" ${dis0?"disabled":""}>전체 초기화</button></div></div>
+  <div class="same" style="display:${man?"flex":"none"}"><div><b style="font-size:13px">같은 번호로 수량 추가</b><div class="hint">${same?`기준: ${same.nums.join(" · ")} · 최대 ${Math.max(rem,0)}게임 더`:"수동 번호 6개를 확정하면 복제할 수 있어요."}</div></div>
+  <div class="controls"><div class="qty"><label class="hint" for="q">수량</label><input id="q" type="number" min="1" max="4" value="${st.qty||1}"></div><button class="btn pink" data-act="same" ${!same||rem<=0||dis0?"disabled":""}>같은 번호로 추가</button></div></div></div>`;
+  h+='<div class="tickets">'+tk.map((t,i)=>{const dis=lk||t.confirmed||st.mode==="auto"||dis0,g=String.fromCharCode(65+i);
+    return `<article class="ticket"><div class="th"><div class="logo">LOTTO <em>6/45</em></div><div class="kind">${A.kind.toUpperCase()}</div></div><div class="tr">${A.label} · ${String(A.rid).slice(5).replace("-","/")} 회차</div>
+    <div class="tm">선택 방식 : ${mode==="manual"?"수동":"자동"}<br>게임 번호 : ${g} 게임</div><div class="dash"></div><div class="gl">${g} 게임 · 1~45 중 6개</div>
+    <div class="balls">${Array.from({length:45},(_,j)=>`<button class="ball ${t.nums.includes(j+1)?"sel":""}" data-act="ball" data-i="${i}" data-n="${j+1}" ${dis?"disabled":""} aria-label="${j+1}번">${j+1}</button>`).join("")}</div>
     <div class="dash"></div><div class="tb"><span>선택 번호</span><b>${t.nums.slice().sort((a,b)=>a-b).join(" · ")}</b></div><div class="tb"><span>금액</span><b>FREE</b></div>
     <div class="st">${t.confirmed?"✓ 번호 확정":st.mode==="auto"?"자동 생성 완료":"번호 "+t.nums.length+"/6 선택"}</div>
-    ${L?"":`<div class="ta"><button class="outline" data-a="r" ${t.confirmed&&st.mode==="manual"||st.sent?"disabled":""}>${st.mode==="auto"?"번호 재생성":"번호 초기화"}</button><button class="btn pink" data-a="c" ${t.confirmed||st.sent||t.nums.length!==6?"disabled":""}>번호 확정</button></div>`}`;
-    c.querySelectorAll(".ball").forEach(b=>b.onclick=()=>{if(dis)return;const n=+b.dataset.n;if(t.nums.includes(n))t.nums=t.nums.filter(x=>x!==n);else if(t.nums.length<6)t.nums.push(n);render()});
-    const r=c.querySelector('[data-a="r"]'),k=c.querySelector('[data-a="c"]');
-    if(r)r.onclick=()=>{t.nums=st.mode==="auto"?sample():[];t.confirmed=st.mode==="auto";render()};if(k)k.onclick=()=>{if(t.nums.length===6){t.confirmed=true;render()}};th.appendChild(c)});
-  if(!L){$("mA").onclick=()=>{if(st.sent)return;st.mode="auto";st.tickets=st.tickets.map(t=>({...t,nums:sample(),confirmed:true}));render()};
-    $("mM").onclick=()=>{if(st.sent)return;st.mode="manual";st.tickets=st.tickets.map(t=>({...t,nums:[],confirmed:false}));render()};
-    $("add").onclick=()=>{if(st.tickets.length<5){st.tickets.push(nt());render()}};$("clr").onclick=()=>{if(!st.sent){st.tickets=[nt()];render()}};
-    const sb=$("sameBtn");if(sb)sb.onclick=()=>{const q=Math.max(1,Math.min(4,parseInt($("q").value,10)||1)),n=Math.min(q,5-st.tickets.length);for(let i=0;i<n;i++)st.tickets.push({id:uid(),nums:same.nums.slice(),confirmed:true});render()};
-    $("sub").onclick=()=>{if(st.tickets.every(t=>t.confirmed)&&!st.sent){st.sent=true;S("streamlit:setComponentValue",{value:{id:uid(),kind:A.kind,rid:A.rid,mode:st.mode,games:st.tickets.map(t=>t.nums.slice().sort((a,b)=>a-b))},dataType:"json"});render()}}}
-  fit()}
-function fit(){S("streamlit:setFrameHeight",{height:Math.ceil(document.documentElement.scrollHeight)+4})}
-window.addEventListener("message",e=>{const d=e.data;if(!d||d.type!=="streamlit:render")return;const a=d.args||{};const prev=A.rid;A=Object.assign(A,a);if(!st.tickets.length||st.rid!==A.rid)reset();if(!locked()&&st.sent&&!A.mine){/* 등록 실패 시 다시 시도 */st.sent=false}render()});
-new ResizeObserver(fit).observe(document.body);S("streamlit:componentReady",{apiVersion:1});reset();render();
+    ${lk?"":`<div class="ta"><button class="outline" data-act="regen" data-i="${i}" ${(t.confirmed&&st.mode==="manual")||dis0?"disabled":""}>${st.mode==="auto"?"번호 재생성":"번호 초기화"}</button><button class="btn pink" data-act="confirm" data-i="${i}" ${t.confirmed||dis0||t.nums.length!==6?"disabled":""}>번호 확정</button></div>`}</article>`}).join("")+"</div>";
+  if(!lk)h+=`<div class="sum"><div><span class="hint">게임 수</span><br><strong>${tk.length}게임</strong></div><div><span class="hint">확정</span><br><strong>${tk.filter(t=>t.confirmed).length}게임</strong></div><div><span class="hint">참여 비용</span><br><strong>무료</strong></div><div><span class="hint">회차별 최대</span><br><strong>5게임</strong></div></div>
+  <div class="row" style="margin-top:12px"><span class="hint">${st.sent?"등록 요청을 보냈어요…":"모든 용지를 확정해야 등록할 수 있어요. 등록 후에는 바꿀 수 없어요."}</span><button class="btn primary" data-act="submit" ${dis0||tk.some(t=>!t.confirmed)?"disabled":""}>최종 참여 등록</button></div>`;
+  return h}
+function render(){try{app.innerHTML=html()}catch(e){app.innerHTML='<div class="done" style="background:#2a1010;border-color:#a33;color:#faa">로또 화면 오류: '+String(e&&e.message||e)+'</div>'}fit()}
+function fit(){const h=Math.ceil(app.getBoundingClientRect().height)+24;if(Math.abs(h-lastH)>2){lastH=h;S("streamlit:setFrameHeight",{height:h})}}
+// 이벤트는 한 곳에서만 받아요(화면이 다시 그려져도 눌림이 사라지지 않게)
+app.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(!b||b.disabled||L())return;const a=b.dataset.act,i=+b.dataset.i,t=st.tickets[i];
+  if(a==="auto"&&!st.sent){st.mode="auto";st.tickets=st.tickets.map(x=>({...x,nums:sample(),confirmed:true}))}
+  else if(a==="manual"&&!st.sent){st.mode="manual";st.tickets=st.tickets.map(x=>({...x,nums:[],confirmed:false}))}
+  else if(a==="add"&&st.tickets.length<5){st.tickets.push(nt())}
+  else if(a==="clear"){st.tickets=[nt()]}
+  else if(a==="ball"&&t&&!t.confirmed&&st.mode==="manual"){const n=+b.dataset.n;if(t.nums.includes(n))t.nums=t.nums.filter(x=>x!==n);else if(t.nums.length<6)t.nums.push(n)}
+  else if(a==="regen"&&t){t.nums=st.mode==="auto"?sample():[];t.confirmed=st.mode==="auto"}
+  else if(a==="confirm"&&t&&t.nums.length===6){t.confirmed=true}
+  else if(a==="same"){const src=[...st.tickets].reverse().find(x=>x.confirmed&&x.nums.length===6),q=Math.max(1,Math.min(4,parseInt($("q")&&$("q").value,10)||1)),n=Math.min(q,5-st.tickets.length);st.qty=q;for(let k=0;k<n&&src;k++)st.tickets.push({id:uid(),nums:src.nums.slice(),confirmed:true})}
+  else if(a==="submit"&&!st.sent&&st.tickets.every(x=>x.confirmed)){st.sent=true;S("streamlit:setComponentValue",{value:{id:uid(),kind:A.kind,rid:A.rid,mode:st.mode,games:st.tickets.map(x=>x.nums.slice().sort((p,q)=>p-q))},dataType:"json"})}
+  render()});
+window.addEventListener("message",e=>{const d=e.data;if(!d||d.type!=="streamlit:render")return;const a=d.args||{},key=JSON.stringify([a.kind,a.rid,a.mine,a.mine_mode,a.label]);
+  if(key===lastArgs)return;   // 같은 내용이면 다시 그리지 않아요
+  lastArgs=key;A=Object.assign(A,a);if(st.rid!==A.rid)reset();if(!L()&&st.sent&&!A.mine)st.sent=false;render()});
+new ResizeObserver(fit).observe(app);S("streamlit:componentReady",{apiVersion:1});reset();render();
 </script></body></html>
