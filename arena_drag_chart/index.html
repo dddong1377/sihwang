@@ -31,7 +31,8 @@ const ls=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse
 let IND=Object.assign({ma20:true,ma60:true,bb:true,vol:true,rsi:false,macd:false},ls("arena_ind",{}));
 let TF=ls("arena_tf",1),AUTOLOCK=ls("arena_lock",false),vis=70,off=0;
 const raw={},fetching={},done={},failed={};let ob=null,obFail=0,effKey="",eff=[],baseMin=1;
-const M=()=>A.market||A.code||"";
+const KN={"비트코인":"BTC","이더리움":"ETH","리플":"XRP","솔라나":"SOL","도지코인":"DOGE","에이다":"ADA","트론":"TRX","체인링크":"LINK","아발란체":"AVAX","폴카닷":"DOT","비트코인캐시":"BCH","라이트코인":"LTC","이더리움클래식":"ETC","스텔라루멘":"XLM","시바이누":"SHIB","수이":"SUI","앱토스":"APT","니어프로토콜":"NEAR","폴리곤":"POL","아비트럼":"ARB","페페":"PEPE","유니스왑":"UNI","비앤비":"BNB","바이낸스코인":"BNB","엑스알피":"XRP"};
+const M=()=>{const m=A.market||A.code||"";if(m)return/^KRW-/.test(m)?m:"KRW-"+m;const n=(A.name||"").replace(/\s/g,"");if(KN[n])return"KRW-"+KN[n];const t=(n.match(/\(?([A-Z]{2,6})\)?$/)||[])[1];return t&&Object.values(KN).includes(t)?"KRW-"+t:""};
 // ---------- 데이터
 const num=v=>+v,tms=t=>t<1e12?t*1000:t;
 function normC(c){if(Array.isArray(c))return[tms(+c[0]),+c[1],+c[2],+c[3],+c[4],+(c[5]||0)];return[tms(+(c.t??c.time)),+(c.o??c.open),+(c.h??c.high),+(c.l??c.low),+(c.c??c.close),+(c.v??c.volume??0)]}
