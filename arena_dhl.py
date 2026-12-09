@@ -9,6 +9,7 @@
 import datetime
 import json
 import re
+import time
 
 import requests
 
@@ -81,7 +82,14 @@ def parse_lotto(payload):
             continue
 
         if rnd and all(nums):
-            prize = {k: d[k] for k in d if re.fullmatch(r"rnk\dWnAmt|rnk\dWnNope|firstWinamnt|firstPrzwnerCo|firstAccumamnt", k)}
+            prize = {}
+
+            for i in range(1, 6):
+                if d.get(f"rnk{i}WnAmt") is not None:
+                    prize[i] = {"count": _int(d.get(f"rnk{i}WnNope")), "amount": _int(d.get(f"rnk{i}WnAmt"))}
+
+            if not prize and d.get("firstWinamnt") is not None:   # 예전 형식은 1등만
+                prize[1] = {"count": _int(d.get("firstPrzwnerCo")), "amount": _int(d.get("firstWinamnt"))}
             rows[rnd] = {"round": rnd, "date": _date(day), "nums": sorted(nums), "bonus": bonus, "prize": prize}
 
     return rows
@@ -92,8 +100,11 @@ def lotto(round_no):
 
     errors, raw = [], ""
 
+    stamp = int(time.time() * 1000)
+
     for url in (
-        f"{BASE}/common.do?method=getLottoNumber&drwNo={round_no}",
+        f"{BASE}/lt645/selectPstLt645Info.do?srchLtEpsd={round_no}&_={stamp}",   # 현재 공식 주소 (data.list[0])
+        f"{BASE}/common.do?method=getLottoNumber&drwNo={round_no}",              # 예전 주소
         f"{BASE}/lt645/selectPstLt645InfoNew.do?srchDir=center&srchLtEpsd={round_no}",
     ):
         try:
