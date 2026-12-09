@@ -1,268 +1,424 @@
-"""티어 점수(LP) — 하루 적중 수로 점수가 정해지고, 최근 성적(MMR)에 따라 배율이 붙고, 매달 초기화됩니다.
+"""MTNW 로또 (상점 탭 안의 '🎟 로또').
 
-저장은 따로 하지 않습니다. 판정이 끝난 날짜를 처음부터 다시 계산(replay)하므로 기록이 고쳐지면 점수도 같이 고쳐집니다.
-
-① 하루 기본 점수 (그날 판정된 내 선택 중 맞힌 비율. 5문제 기준: 5/5=+30 · 4/5=+20 · 3/5=+10 · 2/5=-10 · 1/5=-20 · 0/5=-30)
-   문제 수가 5개가 아닌 날(무승부·무효 제외)은 비율로 같은 구간에 넣습니다.
-② MMR 배율 (롤의 숨은 실력 점수처럼): 내 최근 MMR_WINDOW 일의 적중률이 높을수록 오를 때 더 오르고 내릴 때 덜 내려갑니다.
-   적중률이 낮으면 반대로 오를 때 조금 덜 오르고(최저 ×0.85) 내릴 때 더 내려갑니다. (오를 때 ×0.85 ~ ×1.5, 내릴 때 ×0.5 ~ ×1.5)
-③ 배치고사: 매달 첫 번째 월~금 5일. 이 기간에는 얻는 점수(+)가 2배입니다. 내려가는 점수는 그대로입니다.
-④ 매달 첫 날에 LP 가 0(실버 IV)으로 초기화되고, MMR(최근 성적)은 이어집니다. 점수는 0 아래로 내려가지 않습니다(실버 IV 가 바닥).
-⑤ 배치고사가 끝나면 티어가 공개됩니다. 배치고사 기간에 MIN_DAYS 일 이상 참여하지 못했으면 그 기간 점수는 없던 것이 되고 가장 기본인 실버 IV(0 LP)부터 시작합니다. 그 전에는 '배치 중'.
-투표하지 않은 날은 변화가 없습니다. 🐌 달팽이 레이스는 점수와 무관합니다.
+- 일일 로또: 매일 20:00 추첨 / 주간 로또: 매주 토요일 20:00 추첨. 20:00 이후 등록하면 다음 회차예요.
+- 추첨은 서버가 무작위로 뽑아요(번호 6개 + 보너스). 앱이 켜져 있을 때 밀린 회차를 한꺼번에 처리해요.
+- 당첨금은 계좌의 '관리자 조정'(arena_wallet 의 adjust) 항목으로 적립돼요. → 시즌 잔고에 바로 더해져요.
+- 월간 한도: 일일+주간 합쳐 한 달에 3번까지만 당첨돼요. 정규 당첨자가 없으면 한도가 남은 참여자 중 1명이 '행운 당첨'이에요.
+- 저장 위치: data["lotto"] = {"entries": {"daily:2026-12-10": {닉키: {...}}}, "draws": {"daily:2026-12-09": {...}}}
 """
 
 import datetime
+import random
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
-LP_START_DAY = "2026-12-01"   # 이 날짜 이전 기록은 점수에 넣지 않습니다 (전체 초기화 시점)
-
-TABLE = [  # (최소 적중 비율, 점수) — 위에서부터 처음 맞는 것
-    (1.0, 30),
-    (0.8, 20),
-    (0.6, 10),
-]
-MID_BAND_LOW = 0.4        # 이 비율을 넘고 0.6 미만이면 0점
-MINUS_MID = -10           # 적중 비율 40% 이하 (5문제 중 2개)
-MINUS_LOW = -20           # 적중 비율 20% 이하 (5문제 중 1개)
-ZERO_PENALTY = -30        # 0 적중
-
-MMR_WINDOW = 5            # 최근 며칠(참여한 대결일 기준)의 성적으로 MMR 을 계산하는지 — 대결은 평일만 열리므로 5일 = 일주일
-MMR_PRIOR = 5             # 처음 시작할 때 50% 로 보는 가상의 경기 수 (적을 때 널뛰지 않게)
-MMR_SPREAD = 0.25         # 적중률이 50% 에서 이만큼 벗어나면 배율이 끝(0.5 / 1.5)까지 갑니다
-MMR_SWING = 0.5           # 실력이 높을 때 오르는 점수의 배율 폭 (최대 ×1.5), 그리고 내리는 점수의 폭(×0.5 ~ ×1.5)
-MMR_SWING_LOW = 0.15      # 실력이 낮을 때 오르는 점수는 조금만 깎임 (최저 ×0.85)
-PLACEMENT_BONUS = 2       # 배치고사 기간 얻는 점수 배수
-MIN_DAYS = 3              # 배치고사 기간에 이만큼 참여해야 그 기간 점수가 인정됩니다 (못 채우면 실버 IV 부터 시작)
-PREVIEW_MONTHS = set()  # 여기에 (연, 월)을 넣으면 그 달은 배치고사 기간에도 티어를 미리 보여 줍니다 (지금은 사용 안 함)
-
-# 티어가 시작되는 그 달 누적 점수. Silver 가 바닥입니다. Silver~Diamond 는 4단계(IV·III·II·I)
-TIER_STARTS = [0, 40, 100, 170, 250, 340, 450, 600]
-DIVISION_TIERS = 5
-DIVISIONS = ["IV", "III", "II", "I"]
-
-
-def base_points(hits, counted):
-    """그날 맞힌 개수 → 기본 점수."""
-
-    if counted <= 0:
-        return 0
-
-    rate = hits / counted
-
-    for floor, points in TABLE:
-        if rate >= floor - 1e-9:
-            return points
-
-    if rate > MID_BAND_LOW + 1e-9:
-        return 0
-
-    if hits == 0:
-        return ZERO_PENALTY
-
-    return MINUS_LOW if rate <= 0.2 + 1e-9 else MINUS_MID
-
-
-def mmr_rate(history):
-    """최근 성적의 적중률(가상 5경기 보정). history: [(맞힘, 판정수)] 최근순서 뒤쪽이 최신."""
-
-    hits = sum(h for h, c in history[-MMR_WINDOW:])
-    counted = sum(c for h, c in history[-MMR_WINDOW:])
-
-    return (hits + MMR_PRIOR * 0.5) / (counted + MMR_PRIOR)
-
-
-def mmr_value(rate):
-    """화면에 보여 주는 MMR 숫자 (1000 이 평균)."""
-
-    return int(round(1000 + (rate - 0.5) * 800))
-
-
-def multiplier(rate, points):
-    """오를 때는 실력이 높을수록 크게, 내릴 때는 실력이 높을수록 작게."""
-
-    s = max(-1.0, min(1.0, (rate - 0.5) / MMR_SPREAD))
-
-    if points > 0:
-        return 1 + (MMR_SWING if s > 0 else MMR_SWING_LOW) * s
-
-    return 1 - MMR_SWING * s
-
-
-def day_points(hits, counted, rate, placement):
-    """(최종 점수, 기본 점수, 배율). rate: 이 날 이전 MMR 적중률."""
-
-    base = base_points(hits, counted)
-
-    if base == 0:
-        return 0, 0, 1.0
-
-    mult = multiplier(rate, base)
-    value = base * mult * (PLACEMENT_BONUS if placement and base > 0 else 1)
-
-    return int(round(value)), base, mult
+KST = ZoneInfo("Asia/Seoul")
+DRAW_HOUR = 20
+MAX_GAMES = 5
+MONTH_LIMIT = 3
+KINDS = {"daily": "일일 로또", "weekly": "주간 로또"}
+PRIZES = {"daily": [100_000, 30_000, 10_000, 3_000, 500], "weekly": [1_000_000, 300_000, 100_000, 30_000, 5_000]}
+LUCKY = {"daily": 3_000, "weekly": 30_000}   # 행운 당첨 지급액 (정규 4등과 같게)
+_DIR = Path(__file__).resolve().parent / "arena_lotto_pick"
+_rng = random.SystemRandom()
 
 
 # ---------------------------------------------------------------
-# 달력: 배치고사 기간
+# 회차 계산
 # ---------------------------------------------------------------
 
-PLACEMENT_OVERRIDE = {  # 테스트 달만 배치고사 기간을 직접 지정 (1월부터는 아래 기본 규칙)
-    (2026, 12): (datetime.date(2026, 12, 1), datetime.date(2026, 12, 4)),
-}
+def draw_time(kind, rid):
+    day = datetime.date.fromisoformat(rid)
+
+    return datetime.datetime(day.year, day.month, day.day, DRAW_HOUR, 0, tzinfo=KST)
 
 
-def placement_range(year, month):
-    """그 달 첫 번째 월요일부터 그 주 금요일까지. (PLACEMENT_OVERRIDE 에 있는 달은 그 기간)"""
+def next_round(kind, now):
+    """지금 등록하면 들어가는 회차 (회차 id = 추첨 날짜)."""
 
-    if (year, month) in PLACEMENT_OVERRIDE:
-        return PLACEMENT_OVERRIDE[(year, month)]
+    day = now.date()
 
-    day = datetime.date(year, month, 1)
+    if kind == "weekly":
+        day += datetime.timedelta(days=(5 - day.weekday()) % 7)
 
-    while day.weekday() != 0:
-        day += datetime.timedelta(days=1)
+    if now >= draw_time(kind, day.isoformat()):
+        day += datetime.timedelta(days=7 if kind == "weekly" else 1)
 
-    return day, day + datetime.timedelta(days=4)
-
-
-def in_placement(day):
-    start, end = placement_range(day.year, day.month)
-
-    return start <= day <= end
+    return day.isoformat()
 
 
-def placement_over(data, today):
-    """이번 달 배치고사가 끝났나: 그 주 금요일이 지났거나, 금요일 대결이 판정(무효 포함)됐으면."""
+def rank_of(game, nums, bonus):
+    hit = len(set(game) & set(nums))
 
-    _, end = placement_range(today.year, today.month)
+    if hit == 6:
+        return 1
 
-    if today > end:
-        return True
+    if hit == 5:
+        return 2 if bonus in game else 3
 
-    rec = (data.get("rounds") or {}).get(end.isoformat())
-
-    return bool(rec) and rec.get("state", "open") != "open"
-
-
-def preview(today):
-    """이번 달이 '티어 미리보기' 테스트 달인가."""
-
-    return (today.year, today.month) in PREVIEW_MONTHS
+    return 4 if hit == 4 else 5 if hit == 3 else 0
 
 
-def placement_text(today):
-    start, end = placement_range(today.year, today.month)
+def valid_games(games):
+    if not isinstance(games, list) or not 1 <= len(games) <= MAX_GAMES:
+        return None
 
-    return f"{start.month}/{start.day}~{end.month}/{end.day}"
+    out = []
+
+    for game in games:
+        try:
+            nums = sorted(int(n) for n in game)
+        except (TypeError, ValueError):
+            return None
+
+        if len(nums) != 6 or len(set(nums)) != 6 or nums[0] < 1 or nums[-1] > 45:
+            return None
+
+        out.append(nums)
+
+    return out
 
 
 # ---------------------------------------------------------------
-# 재생
+# 등록 · 추첨 (저장 직전에 다시 읽는 store.update 안에서 실행)
 # ---------------------------------------------------------------
 
-def replay(data, day_standings, today):
-    """{닉네임: {"lp","mmr","days","last_delta","last_day","last_hits","last_counted","last_placement"}} — 이번 달(today 가 속한 달) 기준.
+def _box(data):
+    box = data.setdefault("lotto", {})
 
-    이번 달에 판정된 기록이 없는 사람은 들어 있지 않습니다. day_standings: arena_logic.day_standings"""
+    if not isinstance(box.get("entries"), dict):
+        box["entries"] = {}
 
-    state = {}
-    this_month = (today.year, today.month)
-    over = placement_over(data, today)
+    if not isinstance(box.get("draws"), dict):
+        box["draws"] = {}
 
-    def settle(entry):
-        """배치고사 정산: 조건을 못 채웠으면 그 기간 점수를 없애고 실버 IV 부터 시작."""
+    return box
 
-        if not entry["settled"]:
-            entry["settled"] = True
 
-            if entry["placed_days"] < MIN_DAYS:
-                entry["lp"] = 0
-                entry["forfeit"] = True
-                entry.pop("last_day", None)   # 없어진 배치 점수가 '최근 결과'로 남지 않게
+def register(data, key, nick, kind, rid, games, mode, now):
+    """(성공 여부, 안내). 한 회차에 한 번만 등록할 수 있어요."""
 
-    for day in sorted(data["rounds"]):
-        if day < LP_START_DAY or day > today.isoformat():
+    if kind not in KINDS:
+        return False, "알 수 없는 로또예요."
+
+    games = valid_games(games)
+
+    if games is None:
+        return False, "번호가 올바르지 않아요. (게임당 1~45 중 6개, 최대 5게임)"
+
+    if rid != next_round(kind, now):
+        return False, "이 회차는 이미 마감됐어요. 화면을 새로고침해 주세요."
+
+    if key not in (data.get("users") or {}):
+        return False, "회원 정보를 찾지 못했어요."
+
+    box = _box(data)
+    bucket = box["entries"].setdefault(f"{kind}:{rid}", {})
+
+    if key in bucket:
+        return False, "이미 이 회차에 참여했어요."
+
+    bucket[key] = {"nick": nick, "games": games, "mode": "manual" if mode == "manual" else "auto", "at": now.isoformat(timespec="seconds")}
+
+    return True, f"{KINDS[kind]} {rid[5:].replace('-', '/')} 회차 참여가 등록됐어요."
+
+
+def due_rounds(data, now):
+    box = (data.get("lotto") or {})
+    draws = box.get("draws") or {}
+
+    return sorted(ek for ek in (box.get("entries") or {}) if ek not in draws and now >= draw_time(*_split(ek)))
+
+
+def _split(ek):
+    kind, rid = ek.split(":", 1)
+
+    return kind, rid
+
+
+def _wins_in_month(box, month):
+    count = {}
+
+    for ek, rec in box["draws"].items():
+        if ek.split(":", 1)[1][:7] != month:
             continue
 
-        standing = day_standings(data, day)
+        for w in rec.get("winners", []):
+            count[w["key"]] = count.get(w["key"], 0) + 1
 
-        if not standing:
-            continue
+    return count
 
-        date = datetime.date.fromisoformat(day)
-        month = (date.year, date.month)
-        placement = in_placement(date)
 
-        for row in standing["rows"]:
-            counted = row["hits"] + row["misses"]
+def settle(data, now, rng=None):
+    """추첨 시각이 지난 회차를 모두 추첨하고 당첨금을 적립합니다. 처리한 회차 수를 돌려줍니다."""
 
-            if counted <= 0:
+    rng = rng or _rng
+    box = _box(data)
+    done = 0
+
+    for ek in due_rounds(data, now):
+        kind, rid = _split(ek)
+        nums = sorted(rng.sample(range(1, 46), 6))
+        bonus = rng.choice([n for n in range(1, 46) if n not in nums])
+        ents = box["entries"][ek]
+        month = rid[:7]
+        wins = _wins_in_month(box, month)
+        eligible = sorted(k for k in ents if wins.get(k, 0) < MONTH_LIMIT)
+        found = []
+
+        for k in eligible:
+            ranks = [r for r in (rank_of(g, nums, bonus) for g in ents[k]["games"]) if r]
+
+            if ranks:
+                found.append({"key": k, "nick": ents[k]["nick"], "rank": min(ranks), "prize": PRIZES[kind][min(ranks) - 1]})
+
+        method = "regular"
+
+        if not found and eligible:
+            pick = rng.choice(eligible)
+            found = [{"key": pick, "nick": ents[pick]["nick"], "rank": 0, "prize": LUCKY[kind]}]
+            method = "lucky"
+
+        for w in found:
+            entry = data.setdefault("shop", {}).setdefault(w["key"], {})
+            entry.setdefault("adjust", []).append({
+                "at": now.isoformat(timespec="seconds"), "amount": int(w["prize"]), "month": month,
+                "note": f"로또 {KINDS[kind]} {rid[5:].replace('-', '/')} " + (f"{w['rank']}등" if w["rank"] else "행운 당첨"),
+            })
+
+        box["draws"][ek] = {
+            "nums": nums, "bonus": bonus, "at": now.isoformat(timespec="seconds"), "method": method,
+            "players": len(ents), "winners": found,
+        }
+        done += 1
+
+    return done
+
+
+# ---------------------------------------------------------------
+# 화면
+# ---------------------------------------------------------------
+
+def _balls(nums, bonus=None, mine=None):
+    mine = set(mine or [])
+    html = "".join(
+        f'<span style="display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;margin:2px;font-weight:900;font-size:14px;'
+        f'color:#fff;background:{"#e0527a" if n in mine else "#315f91"}">{n}</span>' for n in nums
+    )
+
+    if bonus:
+        html += f'<span style="margin:0 4px;color:#9e9ea6">+</span><span style="display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;font-weight:900;font-size:14px;color:#fff;background:#8a5ad6">{bonus}</span>'
+
+    return html
+
+
+def _component():
+    import streamlit.components.v1 as components
+
+    if not (_DIR / "index.html").is_file():
+        return None
+
+    return components.declare_component("arena_lotto_pick", path=str(_DIR))
+
+
+def render(data, nick, now=None):
+    import streamlit as st
+
+    import arena_store as store
+
+    now = now or datetime.datetime.now(KST)
+
+    if not nick:
+        st.info("로그인하면 로또에 참여할 수 있어요. (상단 로그인 · 닉네임 등록)")
+        return
+
+    key = store.nick_key(nick)
+    box = data.get("lotto") or {}
+    st.markdown(
+        '<div style="padding:10px 12px;border:1px solid #2f2f36;border-radius:14px;background:#141417;font-size:13px;color:#c8c8ce;line-height:1.6">'
+        '🎟 <b>MTNW 로또</b> · 무료 참여 · 당첨금은 내 계좌 잔고에 바로 더해져요.<br>'
+        f'일일: 매일 {DRAW_HOUR}시 추첨 · 주간: 매주 토요일 {DRAW_HOUR}시 추첨 · 일일+주간 합쳐 <b>월 {MONTH_LIMIT}회</b>까지만 당첨돼요. '
+        '정규 당첨자가 없으면 한도가 남은 참여자 중 1명이 <b>행운 당첨</b>으로 뽑혀요.</div>',
+        unsafe_allow_html=True,
+    )
+    comp = _component()
+    tabs = st.tabs(["☀ 일일 로또", "▦ 주간 로또", "📜 결과·내 기록", "🏛 동행복권"])
+
+    for tab, kind in zip(tabs[:2], ("daily", "weekly")):
+        with tab:
+            rid = next_round(kind, now)
+            mine = ((box.get("entries") or {}).get(f"{kind}:{rid}") or {}).get(key)
+            prizes = PRIZES[kind]
+            st.markdown(
+                f"**{KINDS[kind]}** · 다음 추첨 {rid[5:].replace('-', '/')} {DRAW_HOUR}:00 · 참여자 {len((box.get('entries') or {}).get(f'{kind}:{rid}') or {})}명<br>"
+                + " · ".join(f"{i + 1}등 {p:,}원" for i, p in enumerate(prizes)),
+                unsafe_allow_html=True,
+            )
+
+            if comp is None:
+                st.error("로또 화면 파일(arena_lotto_pick/index.html)을 찾지 못했어요. 폴더째 올려 주세요.")
                 continue
 
-            entry = state.setdefault(row["nick"], {"history": [], "month": month, "lp": 0, "days": 0,
-                                                   "placed_days": 0, "settled": False, "forfeit": False})
+            ev = comp(
+                kind=kind, rid=rid, mine=(mine or {}).get("games"), mine_mode=(mine or {}).get("mode"),
+                label=KINDS[kind], key=f"lotto_{kind}", default=None,
+            )
+            done = st.session_state.setdefault("lotto_done", set())
 
-            if entry["month"] != month:      # 새 달: LP 만 초기화, MMR(history)은 이어짐
-                entry.update({"month": month, "lp": 0, "days": 0, "placed_days": 0, "settled": False, "forfeit": False})
-                entry.pop("last_day", None)
+            if ev and ev.get("id") and ev["id"] not in done and not mine:
+                done.add(ev["id"])
+                result = {}
 
-            if date > placement_range(*month)[1]:
-                settle(entry)
+                def mutate(d):
+                    ok, msg = register(d, key, nick, ev.get("kind"), ev.get("rid"), ev.get("games"), ev.get("mode"), datetime.datetime.now(KST))
+                    result["ok"], result["msg"] = ok, msg
 
-            rate = mmr_rate(entry["history"])
-            points, base, mult = day_points(row["hits"], counted, rate, placement)
-            before = entry["lp"]
-            entry["lp"] = max(0, before + points)
-            entry["days"] += 1
-            entry["placed_days"] += 1 if placement else 0
-            entry["last_delta"] = entry["lp"] - before
-            entry["last_day"] = day
-            entry["last_hits"], entry["last_counted"] = row["hits"], counted
-            entry["last_placement"] = placement
-            entry["history"].append((row["hits"], counted))
+                try:
+                    store.update(mutate)
+                except Exception as error:
+                    result = {"ok": False, "msg": f"저장 실패: {str(error)[:100]}"}
 
-    result = {}
+                (st.success if result["ok"] else st.error)(result["msg"])
 
-    for nick, entry in state.items():
-        if entry["month"] != this_month:
-            continue
+                if result["ok"]:
+                    st.rerun()
 
-        if over:
-            settle(entry)
+    with tabs[2]:
+        _render_results(data, key, st)
 
-        result[nick] = {
-            "lp": entry["lp"], "mmr": mmr_value(mmr_rate(entry["history"])), "days": entry["days"],
-            "last_delta": entry.get("last_delta", 0), "last_day": entry.get("last_day"),
-            "last_hits": entry.get("last_hits", 0), "last_counted": entry.get("last_counted", 0),
-            "last_placement": entry.get("last_placement", False),
-            "forfeit": entry["forfeit"], "placed_days": entry["placed_days"],
-        }
-
-    return result
+    with tabs[3]:
+        try:
+            _render_official(st, now)
+        except Exception as error:
+            st.error(f"동행복권 화면을 불러오지 못했어요: {str(error)[:120]}")
 
 
-def tier_index(lp):
-    index = 0
+def _render_results(data, key, st):
+    box = data.get("lotto") or {}
+    draws = box.get("draws") or {}
 
-    for i, start in enumerate(TIER_STARTS):
-        if lp >= start:
-            index = i
+    if not draws:
+        st.caption("아직 추첨한 회차가 없어요. 첫 추첨이 끝나면 여기에 결과가 나와요.")
+    else:
+        for kind in KINDS:
+            rows = sorted(((ek, r) for ek, r in draws.items() if ek.startswith(kind + ":")), reverse=True)[:3]
 
-    return index
+            if not rows:
+                continue
+
+            st.markdown(f"##### {KINDS[kind]} 최근 결과")
+
+            for ek, rec in rows:
+                rid = ek.split(":", 1)[1]
+                ents = (box.get("entries") or {}).get(ek) or {}
+                games = (ents.get(key) or {}).get("games") or []
+                mine_best = [rank_of(g, rec["nums"], rec["bonus"]) for g in games]
+                tag = ""
+
+                if games:
+                    ranked = [r for r in mine_best if r]
+                    mine_win = next((w for w in rec["winners"] if w["key"] == key), None)
+                    if mine_win and mine_win["rank"]:
+                        tag = f"🎉 {mine_win['rank']}등 {mine_win['prize']:,}원 적립"
+                    elif mine_win:
+                        tag = f"🍀 행운 당첨! {mine_win['prize']:,}원 적립"
+                    elif ranked:
+                        tag = "당첨 조건은 맞았지만 월 한도(3회)로 지급되지 않았어요"
+                    else:
+                        tag = "아쉽게도 낙첨"
+
+                st.markdown(
+                    f'<div style="border:1px solid #2f2f36;border-radius:14px;background:#141417;padding:10px 12px;margin:6px 0">'
+                    f'<div style="font-size:12px;color:#9e9ea6">{rid[5:].replace("-", "/")} 회차 · 참여 {rec.get("players", 0)}명</div>'
+                    f'<div style="margin:6px 0">{_balls(rec["nums"], rec["bonus"])}</div>'
+                    + "".join(
+                        f'<div style="font-size:12.5px;color:#c8c8ce">{"🍀 행운" if w["rank"] == 0 else str(w["rank"]) + "등"} · {w["nick"]} · {w["prize"]:,}원</div>' for w in rec["winners"]
+                    )
+                    + ('<div style="font-size:12.5px;color:#9e9ea6">당첨자 없음</div>' if not rec["winners"] else "")
+                    + (f'<div style="margin-top:6px;font-weight:800;color:#fff">내 결과: {tag}</div>' if tag else "")
+                    + "</div>",
+                    unsafe_allow_html=True,
+                )
+
+                for i, g in enumerate(games):
+                    st.markdown(f'<div style="font-size:12px;color:#9e9ea6">내 {chr(65 + i)}게임 {_balls(g, None, set(g) & set(rec["nums"]))}</div>', unsafe_allow_html=True)
+
+    if st.session_state.get("arena_admin"):
+        with st.expander("🔧 관리자: 로또 현황"):
+            st.write({"추첨 대기 회차": due_rounds(data, datetime.datetime.now(KST)), "등록된 회차": sorted((box.get("entries") or {}).keys())[-10:]})
+            st.caption("추첨은 앱이 켜져 있을 때 자동으로 처리돼요. 번호는 서버가 무작위로 뽑아요.")
 
 
-def division(lp):
-    """(티어 번호, 단계 문자열 또는 '', 다음 단계/티어 시작 점수, 'tier'|'division')"""
+# ---------------------------------------------------------------
+# 동행복권 공식 당첨번호 (로또 6/45 · 연금복권 720+)
+# ---------------------------------------------------------------
 
-    index = tier_index(lp)
+def _official_cache():
+    import streamlit as st
 
-    if index >= DIVISION_TIERS:
-        nxt = TIER_STARTS[index + 1] if index + 1 < len(TIER_STARTS) else None
-        return index, "", nxt, "tier"
+    import arena_dhl as dhl
 
-    start, end = TIER_STARTS[index], TIER_STARTS[index + 1]
-    width = (end - start) / 4
-    step = min(3, int((lp - start) // width))
-    nxt = end if step == 3 else start + width * (step + 1)
+    @st.cache_data(ttl=600, show_spinner=False)
+    def lotto(n):
+        return dhl.lotto(n)
 
-    return index, DIVISIONS[step], int(round(nxt)), "tier" if step == 3 else "division"
+    @st.cache_data(ttl=600, show_spinner=False)
+    def pension():
+        return dhl.pension()
+
+    return dhl, lotto, pension
+
+
+def _render_official(st, now):
+    dhl, lotto, pension = _official_cache()
+    kind = st.radio("복권", ["로또 6/45", "연금복권 720+"], horizontal=True, key="dhl_kind", label_visibility="collapsed")
+
+    if kind == "로또 6/45":
+        latest = dhl.latest_estimate(now.date()) - (1 if now.weekday() == 5 and now.hour < 21 else 0)
+        n = int(st.number_input("조회 회차", min_value=1, max_value=latest + 1, value=latest, step=1, key="dhl_round"))
+        row, note, raw = lotto(n)
+
+        if row:
+            mine = ""
+            st.markdown(
+                f'<div style="border:1px solid #2f2f36;border-radius:14px;background:#141417;padding:12px">'
+                f'<div style="font-size:13px;color:#9e9ea6">제 {row["round"]}회 · {row["date"]}</div>'
+                f'<div style="margin:8px 0">{_balls(row["nums"], row["bonus"])}</div>'
+                '<div style="font-size:11.5px;color:#9e9ea6">파란색: 당첨번호 · 보라색: 보너스 번호</div></div>',
+                unsafe_allow_html=True,
+            )
+
+            if row["prize"]:
+                st.write({k: v for k, v in row["prize"].items()})
+        else:
+            st.warning(f"{n}회 당첨번호를 불러오지 못했어요. ({note or '알 수 없는 오류'})")
+            st.caption("동행복권이 이 앱 서버의 접속을 막았거나 아직 집계 전일 수 있어요. 잠시 뒤 다시 시도해 주세요.")
+
+        if raw and st.toggle("원본 응답 보기", key="dhl_raw1"):
+            st.code(raw, language="json")
+
+        st.caption("출처: 동행복권 공식 사이트. 이 앱의 MTNW 로또와는 별개의 실제 복권 번호예요.")
+        return
+
+    rows, note, raw = pension()
+
+    if not rows:
+        st.warning(f"연금복권 720+ 결과를 불러오지 못했어요. ({note or '알 수 없는 오류'})")
+        st.caption("동행복권이 이 앱 서버의 접속을 막았을 수 있어요.")
+    else:
+        rounds = [r["round"] for r in rows]
+        pick = st.selectbox("회차", rounds, key="dhl_pround", format_func=lambda r: f"제 {r}회")
+        g = next(r for r in rows if r["round"] == pick)
+        lines = "".join(
+            f'<div style="padding:6px 0;border-top:1px solid #26262c;font-size:14px;color:#e9e9ee"><b style="color:#ffd166">{(a + "등") if a.isdigit() else a or "당첨"}</b> '
+            f'{(b + "조 ") if b else ""}<span style="font-weight:900;letter-spacing:2px">{c}</span></div>' for a, b, c in g["rows"]
+        )
+        st.markdown(
+            f'<div style="border:1px solid #2f2f36;border-radius:14px;background:#141417;padding:12px"><div style="font-size:13px;color:#9e9ea6">제 {g["round"]}회 {g["date"]}</div>{lines}</div>',
+            unsafe_allow_html=True,
+        )
+
+    if raw and st.toggle("원본 응답 보기", key="dhl_raw2"):
+        st.code(raw, language="json")
+
+    st.caption("출처: 동행복권 공식 사이트(연금복권 720+). 등수·번호 표시는 응답 형식에 따라 달라질 수 있어요.")
