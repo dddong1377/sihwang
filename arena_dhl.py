@@ -112,6 +112,46 @@ def _mirror_row(d):
     return {"round": _int(d["draw_no"]), "date": _date(str(d.get("date", ""))[:10]), "nums": sorted(nums), "bonus": _int(d.get("bonus_no")), "prize": prize}
 
 
+def parse_ety(page_html):
+    """ety.kr/lotto.php 화면의 '제 N회 당첨결과' 아래 숫자 6개 + 보너스를 글자로 읽어요."""
+
+    text = _html.unescape(re.sub(r"<(script|style)[\s\S]*?</\1>|<[^>]+>", " ", page_html))
+    m = re.search(r"제\s*(\d+)\s*회\s*당첨\s*결과", text)
+
+    if not m:
+        return None
+
+    tail = text[m.end(): m.end() + 400]
+    dm = re.search(r"(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})", tail)
+    day = f"{dm.group(1)}-{int(dm.group(2)):02d}-{int(dm.group(3)):02d}" if dm else ""
+    nums = [int(n) for n in re.findall(r"(?<!\d)\d{1,2}(?!\d)", re.sub(r"\d{4}\s*[-./년]\s*\d{1,2}\s*[-./월]\s*\d{1,2}\s*일?", " ", tail))[:7]]
+
+    if len(nums) < 7 or len(set(nums)) != 7 or not all(1 <= n <= 45 for n in nums):
+        return None
+
+    return {"round": int(m.group(1)), "date": day, "nums": sorted(nums[:6]), "bonus": nums[6], "prize": {}}
+
+
+def _ety(round_no=None):
+    """ety.kr 에서 읽기. 회차를 지정하면 흔한 주소 변수 몇 개를 시도하고, 화면의 회차가 같을 때만 받아들여요."""
+
+    urls = ["https://ety.kr/lotto.php"] if round_no is None else [f"https://ety.kr/lotto.php?{k}={round_no}" for k in ("drwNo", "round", "no", "drw")]
+    last = ""
+
+    for url in urls:
+        try:
+            response = requests.get(url, headers=HEAD, timeout=8)
+            last = response.text[:800]
+            row = parse_ety(response.text)
+
+            if row and (round_no is None or row["round"] == round_no):
+                return row, last
+        except Exception:
+            continue
+
+    return None, last
+
+
 def latest_round(today):
     """가장 최근 회차: 미러의 latest.json → 안 열리면 날짜로 계산."""
 
@@ -122,6 +162,11 @@ def latest_round(today):
             return row["round"]
     except Exception:
         pass
+
+    row, _ = _ety(None)
+
+    if row:
+        return row["round"]
 
     return latest_estimate(today) - (1 if today.weekday() == 5 else 0)
 
@@ -158,6 +203,11 @@ def lotto(round_no):
             return row, "", text[:1500]
     except Exception as error:
         errors.append("미러: " + str(error)[:50])
+
+    row, text = _ety(round_no)   # 마지막 수단: ety.kr 화면
+
+    if row:
+        return row, "", text
 
     return None, "동행복권 서버가 이 앱 서버의 접속을 받지 않아요(해외 서버 차단으로 보여요). " + " / ".join(errors)[:160], raw
 
