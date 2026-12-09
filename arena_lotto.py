@@ -353,6 +353,13 @@ def _render_results(data, key, st):
 # 동행복권 공식 당첨번호 (로또 6/45 · 연금복권 720+)
 # ---------------------------------------------------------------
 
+_LATEST = [None]
+
+
+def _latest(dhl, today):
+    return _LATEST[0](today) if _LATEST[0] else dhl.latest_estimate(today)
+
+
 def _official_cache():
     import streamlit as st
 
@@ -363,8 +370,14 @@ def _official_cache():
         return dhl.lotto(n)
 
     @st.cache_data(ttl=600, show_spinner=False)
+    def latest(today):
+        return dhl.latest_round(today)
+
+    @st.cache_data(ttl=600, show_spinner=False)
     def pension():
         return dhl.pension()
+
+    _LATEST[0] = latest
 
     return dhl, lotto, pension
 
@@ -374,7 +387,7 @@ def _render_official(st, now):
     kind = st.radio("복권", ["로또 6/45", "연금복권 720+"], horizontal=True, key="dhl_kind", label_visibility="collapsed")
 
     if kind == "로또 6/45":
-        latest = dhl.latest_estimate(now.date()) - (1 if now.weekday() == 5 and now.hour < 21 else 0)
+        latest = _latest(dhl, now.date())
         n = int(st.number_input("조회 회차", min_value=1, max_value=latest + 1, value=latest, step=1, key="dhl_round"))
         row, note, raw = lotto(n)
 
@@ -414,6 +427,9 @@ def _render_official(st, now):
         st.warning(f"연금복권 720+ 결과를 불러오지 못했어요. ({note or '알 수 없는 오류'})")
         st.caption("동행복권이 이 앱 서버의 접속을 막았을 수 있어요.")
     else:
+        if note:
+            st.caption(note)
+
         rounds = [r["round"] for r in rows]
         pick = st.selectbox("회차", rounds, key="dhl_pround", format_func=lambda r: f"제 {r}회")
         g = next(r for r in rows if r["round"] == pick)
