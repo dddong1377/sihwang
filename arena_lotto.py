@@ -242,7 +242,7 @@ def render(data, nick, now=None):
         unsafe_allow_html=True,
     )
     comp = _component()
-    tabs = st.tabs(["☀ 일일 로또", "▦ 주간 로또", "📜 결과·내 기록"])
+    tabs = st.tabs(["☀ 일일 로또", "▦ 주간 로또", "📜 결과·내 기록", "🏛 동행복권"])
 
     for tab, kind in zip(tabs[:2], ("daily", "weekly")):
         with tab:
@@ -285,6 +285,12 @@ def render(data, nick, now=None):
 
     with tabs[2]:
         _render_results(data, key, st)
+
+    with tabs[3]:
+        try:
+            _render_official(st, now)
+        except Exception as error:
+            st.error(f"동행복권 화면을 불러오지 못했어요: {str(error)[:120]}")
 
 
 def _render_results(data, key, st):
@@ -341,3 +347,78 @@ def _render_results(data, key, st):
         with st.expander("🔧 관리자: 로또 현황"):
             st.write({"추첨 대기 회차": due_rounds(data, datetime.datetime.now(KST)), "등록된 회차": sorted((box.get("entries") or {}).keys())[-10:]})
             st.caption("추첨은 앱이 켜져 있을 때 자동으로 처리돼요. 번호는 서버가 무작위로 뽑아요.")
+
+
+# ---------------------------------------------------------------
+# 동행복권 공식 당첨번호 (로또 6/45 · 연금복권 720+)
+# ---------------------------------------------------------------
+
+def _official_cache():
+    import streamlit as st
+
+    import arena_dhl as dhl
+
+    @st.cache_data(ttl=600, show_spinner=False)
+    def lotto(n):
+        return dhl.lotto(n)
+
+    @st.cache_data(ttl=600, show_spinner=False)
+    def pension():
+        return dhl.pension()
+
+    return dhl, lotto, pension
+
+
+def _render_official(st, now):
+    dhl, lotto, pension = _official_cache()
+    kind = st.radio("복권", ["로또 6/45", "연금복권 720+"], horizontal=True, key="dhl_kind", label_visibility="collapsed")
+
+    if kind == "로또 6/45":
+        latest = dhl.latest_estimate(now.date()) - (1 if now.weekday() == 5 and now.hour < 21 else 0)
+        n = int(st.number_input("조회 회차", min_value=1, max_value=latest + 1, value=latest, step=1, key="dhl_round"))
+        row, note, raw = lotto(n)
+
+        if row:
+            mine = ""
+            st.markdown(
+                f'<div style="border:1px solid #2f2f36;border-radius:14px;background:#141417;padding:12px">'
+                f'<div style="font-size:13px;color:#9e9ea6">제 {row["round"]}회 · {row["date"]}</div>'
+                f'<div style="margin:8px 0">{_balls(row["nums"], row["bonus"])}</div>'
+                '<div style="font-size:11.5px;color:#9e9ea6">파란색: 당첨번호 · 보라색: 보너스 번호</div></div>',
+                unsafe_allow_html=True,
+            )
+
+            if row["prize"]:
+                st.write({k: v for k, v in row["prize"].items()})
+        else:
+            st.warning(f"{n}회 당첨번호를 불러오지 못했어요. ({note or '알 수 없는 오류'})")
+            st.caption("동행복권이 이 앱 서버의 접속을 막았거나 아직 집계 전일 수 있어요. 잠시 뒤 다시 시도해 주세요.")
+
+        if raw and st.toggle("원본 응답 보기", key="dhl_raw1"):
+            st.code(raw, language="json")
+
+        st.caption("출처: 동행복권 공식 사이트. 이 앱의 MTNW 로또와는 별개의 실제 복권 번호예요.")
+        return
+
+    rows, note, raw = pension()
+
+    if not rows:
+        st.warning(f"연금복권 720+ 결과를 불러오지 못했어요. ({note or '알 수 없는 오류'})")
+        st.caption("동행복권이 이 앱 서버의 접속을 막았을 수 있어요.")
+    else:
+        rounds = [r["round"] for r in rows]
+        pick = st.selectbox("회차", rounds, key="dhl_pround", format_func=lambda r: f"제 {r}회")
+        g = next(r for r in rows if r["round"] == pick)
+        lines = "".join(
+            f'<div style="padding:6px 0;border-top:1px solid #26262c;font-size:14px;color:#e9e9ee"><b style="color:#ffd166">{(a + "등") if a.isdigit() else a or "당첨"}</b> '
+            f'{(b + "조 ") if b else ""}<span style="font-weight:900;letter-spacing:2px">{c}</span></div>' for a, b, c in g["rows"]
+        )
+        st.markdown(
+            f'<div style="border:1px solid #2f2f36;border-radius:14px;background:#141417;padding:12px"><div style="font-size:13px;color:#9e9ea6">제 {g["round"]}회 {g["date"]}</div>{lines}</div>',
+            unsafe_allow_html=True,
+        )
+
+    if raw and st.toggle("원본 응답 보기", key="dhl_raw2"):
+        st.code(raw, language="json")
+
+    st.caption("출처: 동행복권 공식 사이트(연금복권 720+). 등수·번호 표시는 응답 형식에 따라 달라질 수 있어요.")
