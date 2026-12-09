@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>arena_lotto_pick</title>
+<style>
+:root{--ink:#e9e9ee;--muted:#9e9ea6;--pink:#df7898;--paper:#fffefa}
+*{box-sizing:border-box}html,body{margin:0;background:transparent;color:var(--ink);font-family:Pretendard,"Noto Sans KR",Inter,Arial,sans-serif}
+button{font:inherit;cursor:pointer;border:0}button:disabled{opacity:.4;cursor:not-allowed}
+.panel{background:#141417;border:1px solid #2f2f36;border-radius:14px;padding:14px;margin:8px 0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.hint{font-size:12.5px;color:var(--muted);line-height:1.5}
+.modebar{display:flex;gap:8px}.mode{padding:10px 16px;border-radius:10px;background:#222228;color:#c8c8ce;font-weight:800}
+.mode.active{background:#3a1a28;color:#ff9db9;outline:1px solid #a73f63}
+.btn{border-radius:10px;padding:11px 15px;font-weight:800;background:#26262c;color:#e9e9ee;min-height:44px}
+.btn.primary{background:#2d7b60;color:#fff}.btn.pink{background:#df7898;color:#fff}.btn.outline{background:transparent;border:1px solid #3a3a42}
+.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.qty{display:flex;align-items:center;gap:6px;background:#1c1c21;border:1px solid #2f2f36;border-radius:10px;padding:4px 8px}
+.qty input{width:48px;padding:6px;border:1px solid #3a3a42;border-radius:6px;background:#0f0f12;color:#fff;text-align:center;font:inherit}
+.same{display:none;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#1f1519;border:1px solid #4a2a37;border-radius:12px;padding:12px;margin-top:12px}
+.tickets{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px;margin-top:16px;align-items:start}
+.ticket{position:relative;background:var(--paper);color:#20252b;border:1px solid #e6e0d8;box-shadow:0 7px 20px #0006;padding:19px 17px 15px;overflow:hidden;max-width:440px;width:100%;margin:auto}
+.ticket:after{content:"";position:absolute;right:0;top:0;bottom:0;width:22px;background:#f7dce5;border-left:1px solid #efc5d2}
+.th{display:flex;justify-content:space-between;align-items:center;margin:2px 27px 8px 0}
+.logo{font-weight:950;font-size:22px;letter-spacing:-1px}.logo em{font-style:normal;color:#e98eaa;font-size:12px;margin-left:3px}
+.kind{font-size:10px;color:#b95f7c;font-weight:900;letter-spacing:1px}
+.tr{text-align:center;font-weight:900;font-size:16px;margin:6px 20px 8px 0}
+.tm{font-size:11px;color:#5d6064;line-height:1.7;margin-right:24px}
+.dash{border-top:1px dashed #5b5b5b;margin:9px 25px 9px 0}
+.gl{font-size:12px;font-weight:900;margin:0 25px 8px 0}
+.balls{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-right:24px}
+.ball{border:1px solid #d7d4ce;background:#fff;color:#3c4146;border-radius:50%;aspect-ratio:1;display:grid;place-items:center;font-size:12px;font-weight:750;padding:0;min-height:30px}
+.ball.sel{background:#df7898;border-color:#df7898;color:#fff;box-shadow:inset 0 0 0 2px #fff6}
+.ball:disabled{cursor:default;opacity:1}
+.tb{display:flex;justify-content:space-between;margin:10px 25px 6px 0;font-size:11px}
+.st{font-size:11px;color:#287653;font-weight:800;margin:6px 25px 0 0;min-height:15px}
+.ta{display:flex;gap:7px;margin-top:10px;margin-right:24px}.ta button{flex:1;padding:9px 6px;border-radius:8px;font-size:12px;font-weight:800;min-height:40px}
+.ta .outline{background:#fff;color:#20252b;border:1px solid #ccd3da}
+.sum{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#1c1c21;border-radius:12px;padding:12px;margin-top:16px}
+.sum strong{font-size:14px;color:#fff}
+.done{background:#102a20;border:1px solid #2d7b60;color:#7de0b4;border-radius:12px;padding:10px 12px;font-weight:800;font-size:13px;margin-bottom:6px}
+</style></head><body>
+<div id="app"></div>
+<script>
+const S=(t,x)=>window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:t},x||{}),"*");
+let A={kind:"daily",rid:"",mine:null,mine_mode:null,label:""};let st={mode:"auto",tickets:[],sent:false,rid:""};const $=id=>document.getElementById(id);
+function sample(){const a=[];while(a.length<6){const n=1+Math.floor(Math.random()*45);if(!a.includes(n))a.push(n)}return a.sort((x,y)=>x-y)}
+const uid=()=>"t"+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const nt=()=>({id:uid(),nums:st.mode==="manual"?[]:sample(),confirmed:st.mode==="auto"});
+function reset(){st={mode:"auto",tickets:[],sent:false,rid:A.rid};st.tickets=[nt()]}
+function locked(){return !!(A.mine&&A.mine.length)}
+function render(){const L=locked();let tk=st.tickets;if(L)tk=A.mine.map((n,i)=>({id:"m"+i,nums:n.slice(),confirmed:true}));
+  const host=$("app");const man=st.mode==="manual"&&!L;
+  const same=[...tk].reverse().find(t=>t.confirmed&&t.nums.length===6),rem=5-tk.length;
+  host.innerHTML=`${L?`<div class="done">✓ 이번 회차 참여가 등록됐어요 · ${A.mine.length}게임 (${A.mine_mode==="manual"?"수동":"자동"})</div>`:""}
+  ${L?"":`<div class="panel"><div class="row"><div><b>번호 선택 방식</b><div class="hint">자동은 바로 표시, 수동은 용지에 직접 마킹해요.</div></div>
+  <div class="modebar"><button class="mode ${st.mode==="auto"?"active":""}" id="mA">자동 번호</button><button class="mode ${man?"active":""}" id="mM">수동 번호</button></div></div>
+  <div class="row" style="margin-top:12px"><div class="hint">${man?"종이 용지에 번호를 직접 마킹하고 '번호 확정'을 눌러 주세요.":"번호를 자동으로 만들어요."}</div>
+  <div class="controls"><button class="btn outline" id="add" ${tk.length>=5||st.sent?"disabled":""}>＋ 로또 추가</button><button class="btn" id="clr">전체 초기화</button></div></div>
+  <div class="same" id="same" style="display:${man?"flex":"none"}"><div><b style="font-size:13px">같은 번호로 수량 추가</b><div class="hint">${same?`기준: ${same.nums.join(" · ")} · 최대 ${Math.max(rem,0)}게임 더`:"수동 번호 6개를 확정하면 복제할 수 있어요."}</div></div>
+  <div class="controls"><div class="qty"><label class="hint" for="q">수량</label><input id="q" type="number" min="1" max="4" value="1"></div><button class="btn pink" id="sameBtn" ${!same||rem<=0?"disabled":""}>같은 번호로 추가</button></div></div></div>`}
+  <div class="tickets" id="tix"></div>
+  ${L?"":`<div class="sum"><div><span class="hint">게임 수</span><br><strong>${tk.length}게임</strong></div><div><span class="hint">확정</span><br><strong>${tk.filter(t=>t.confirmed).length}게임</strong></div><div><span class="hint">참여 비용</span><br><strong>무료</strong></div><div><span class="hint">회차별 최대</span><br><strong>5게임</strong></div></div>
+  <div class="row" style="margin-top:12px"><span class="hint">${st.sent?"등록 요청을 보냈어요…":"모든 용지를 확정해야 등록할 수 있어요. 등록 후에는 바꿀 수 없어요."}</span><button class="btn primary" id="sub" ${st.sent||tk.some(t=>!t.confirmed)?"disabled":""}>최종 참여 등록</button></div>`}`;
+  const th=$("tix");tk.forEach((t,i)=>{const c=document.createElement("article");c.className="ticket";const dis=L||t.confirmed||st.mode==="auto"||st.sent;
+    c.innerHTML=`<div class="th"><div class="logo">LOTTO <em>6/45</em></div><div class="kind">${A.kind.toUpperCase()}</div></div><div class="tr">${A.label} · ${A.rid.slice(5).replace("-","/")} 회차</div>
+    <div class="tm">선택 방식 : ${(L?A.mine_mode:st.mode)==="manual"?"수동":"자동"}<br>게임 번호 : ${String.fromCharCode(65+i)} 게임</div><div class="dash"></div>
+    <div class="gl">${String.fromCharCode(65+i)} 게임 · 1~45 중 6개</div>
+    <div class="balls">${Array.from({length:45},(_,j)=>`<button class="ball ${t.nums.includes(j+1)?"sel":""}" data-n="${j+1}" ${dis?"disabled":""} aria-label="${j+1}번">${j+1}</button>`).join("")}</div>
+    <div class="dash"></div><div class="tb"><span>선택 번호</span><b>${t.nums.slice().sort((a,b)=>a-b).join(" · ")}</b></div><div class="tb"><span>금액</span><b>FREE</b></div>
+    <div class="st">${t.confirmed?"✓ 번호 확정":st.mode==="auto"?"자동 생성 완료":"번호 "+t.nums.length+"/6 선택"}</div>
+    ${L?"":`<div class="ta"><button class="outline" data-a="r" ${t.confirmed&&st.mode==="manual"||st.sent?"disabled":""}>${st.mode==="auto"?"번호 재생성":"번호 초기화"}</button><button class="btn pink" data-a="c" ${t.confirmed||st.sent||t.nums.length!==6?"disabled":""}>번호 확정</button></div>`}`;
+    c.querySelectorAll(".ball").forEach(b=>b.onclick=()=>{if(dis)return;const n=+b.dataset.n;if(t.nums.includes(n))t.nums=t.nums.filter(x=>x!==n);else if(t.nums.length<6)t.nums.push(n);render()});
+    const r=c.querySelector('[data-a="r"]'),k=c.querySelector('[data-a="c"]');
+    if(r)r.onclick=()=>{t.nums=st.mode==="auto"?sample():[];t.confirmed=st.mode==="auto";render()};if(k)k.onclick=()=>{if(t.nums.length===6){t.confirmed=true;render()}};th.appendChild(c)});
+  if(!L){$("mA").onclick=()=>{if(st.sent)return;st.mode="auto";st.tickets=st.tickets.map(t=>({...t,nums:sample(),confirmed:true}));render()};
+    $("mM").onclick=()=>{if(st.sent)return;st.mode="manual";st.tickets=st.tickets.map(t=>({...t,nums:[],confirmed:false}));render()};
+    $("add").onclick=()=>{if(st.tickets.length<5){st.tickets.push(nt());render()}};$("clr").onclick=()=>{if(!st.sent){st.tickets=[nt()];render()}};
+    const sb=$("sameBtn");if(sb)sb.onclick=()=>{const q=Math.max(1,Math.min(4,parseInt($("q").value,10)||1)),n=Math.min(q,5-st.tickets.length);for(let i=0;i<n;i++)st.tickets.push({id:uid(),nums:same.nums.slice(),confirmed:true});render()};
+    $("sub").onclick=()=>{if(st.tickets.every(t=>t.confirmed)&&!st.sent){st.sent=true;S("streamlit:setComponentValue",{value:{id:uid(),kind:A.kind,rid:A.rid,mode:st.mode,games:st.tickets.map(t=>t.nums.slice().sort((a,b)=>a-b))},dataType:"json"});render()}}}
+  fit()}
+function fit(){S("streamlit:setFrameHeight",{height:Math.ceil(document.documentElement.scrollHeight)+4})}
+window.addEventListener("message",e=>{const d=e.data;if(!d||d.type!=="streamlit:render")return;const a=d.args||{};const prev=A.rid;A=Object.assign(A,a);if(!st.tickets.length||st.rid!==A.rid)reset();if(!locked()&&st.sent&&!A.mine){/* 등록 실패 시 다시 시도 */st.sent=false}render()});
+new ResizeObserver(fit).observe(document.body);S("streamlit:componentReady",{apiVersion:1});reset();render();
+</script></body></html>
