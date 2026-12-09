@@ -357,7 +357,7 @@ def render_shop(data, nick, today):
     account = wallet.current_account(data, key, today)
     cash = inv.cash_of(data, key, today.year, today.month)
 
-    wanted = [(fid, label) for fid, label in (("invest", "📈 주식 투자"), ("skins", "🎨 스킨"), ("titles", "🏷 칭호")) if flags.on(data, fid)]
+    wanted = [(fid, label) for fid, label in (("invest", "📈 주식 투자"), ("lotto", "🎟 로또"), ("skins", "🎨 스킨"), ("titles", "🏷 칭호")) if flags.on(data, fid)]
 
     if not wanted:
         st.info("지금은 열려 있는 상점 기능이 없어요. (관리자가 잠시 닫아 두었어요)")
@@ -365,11 +365,20 @@ def render_shop(data, nick, today):
         return
 
     made = dict(zip([w[0] for w in wanted], st.tabs([w[1] for w in wanted])))
-    tab_invest, tab_skin, tab_title = made.get("invest"), made.get("skins"), made.get("titles")
+    tab_invest, tab_lotto, tab_skin, tab_title = made.get("invest"), made.get("lotto"), made.get("skins"), made.get("titles")
 
     if tab_invest is not None:
         with tab_invest:
             iv.render_invest(data, nick, today)
+
+    if tab_lotto is not None:
+        with tab_lotto:
+            try:
+                import arena_lotto
+
+                arena_lotto.render(data, nick)
+            except Exception as error:
+                st.error(f"로또를 불러오지 못했어요: {str(error)[:120]}")
 
     def wallet_card():
         md(ui.frag(ui.section("상점", "🛒")))

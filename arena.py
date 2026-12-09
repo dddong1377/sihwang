@@ -1978,6 +1978,18 @@ def main():
         skins.set_equipped(data)
         apply_tiers(data)
 
+    try:   # 로또: 추첨 시각이 지난 회차를 처리하고 당첨금을 계좌에 적립 (처리할 게 없으면 아무것도 안 함)
+        import arena_lotto
+
+        if flags.on(data, "lotto") and arena_lotto.due_rounds(data, now):
+            store.update(lambda d: arena_lotto.settle(d, now))
+            data = store.load()
+            ui.set_avatars(data.get("users"))
+            skins.set_equipped(data)
+            apply_tiers(data)
+    except Exception:
+        pass
+
     # 티어 날개 그림(지금 참가자들이 가진 티어 것만)
     md(tier.css())
     md(f"<style>{arena_info.CSS}{skins.CSS}</style>")
