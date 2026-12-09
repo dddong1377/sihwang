@@ -1206,7 +1206,7 @@ def drag_live(nick, code, name, today):
 
 def render_drag(nick, today, code, name, free):
     md(ui.frag(ui.section("드래그 트레이딩", "🖱")))
-    st.caption("차트를 누른 채로 **위로 올리면 롱, 아래로 내리면 숏**을 잡고, **손을 떼면 그 가격에 청산**돼요. 손익은 증거금 × 레버리지 기준이에요.")
+    st.caption("차트를 누른 채로 **위로 올리면 롱, 아래로 내리면 숏**을 잡고, **손을 떼면 그 가격에 청산**돼요. 드래그 중 **Space(또는 🔒 고정모드)** 를 누르면 손을 떼도 포지션이 유지되고, 화면을 탭하면 청산돼요. 휠로 확대·축소, 위쪽 버튼으로 분봉을 바꿀 수 있어요. 손익은 증거금 × 레버리지 기준이에요.")
     c1, c2 = st.columns(2)
     c1.slider("레버리지(배)", 1, mg.MAX_LEV, 5, key="iv_dr_lev")
     c2.number_input("증거금(원)", min_value=10_000.0, max_value=float(max(free, 10_000.0)), value=float(min(1_000_000, max(free, 10_000))), step=100_000.0, key="iv_dr_amt")

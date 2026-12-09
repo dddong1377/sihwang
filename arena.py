@@ -1952,22 +1952,6 @@ def render_admin(data):
 # 화면
 # ===============================================================
 
-def render_terminal(data, nick):
-    """📟 터미널 탭 (스켈핑·뉴스·리서치·13F·펀드레이징). 실패해도 다른 탭엔 영향이 없어요."""
-
-    if not flags.on(data, "terminal"):
-        st.info(flags.off_text("terminal"))
-
-        return
-
-    try:
-        import arena_terminal_ui
-
-        arena_terminal_ui.render(data, nick)
-    except Exception as error:
-        st.error(f"터미널을 불러오지 못했어요: {str(error)[:120]}")
-
-
 def main():
     now = now_kst()
     day = logic.active_round_date(now)
@@ -2021,13 +2005,12 @@ def main():
     monday = logic.week_start(view_day)
     friday = monday + datetime.timedelta(days=4)
 
-    if on_phone:
-        md(ui.frag(mobile.hero(f"{day_text(monday)} – {day_text(friday)}")))
-    else:
-        md(ui.frag(ui.hero(
-            f"{day_text(monday)} – {day_text(friday)}",
-            ["투표 08:00~08:59", "15:40 이후 확정", "꼴찌가 쏩니다"],
-        )))
+    md(
+        '<div style="padding:2px 2px 6px"><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap">'
+        '<span style="font-size:24px;font-weight:900;font-style:italic;color:#fff;line-height:1.2">주식 대결 <b style="color:var(--green,#4ade80)">브래킷</b></span>'
+        f'<span style="font-size:12.5px;color:#9e9ea6">{day_text(monday)} – {day_text(friday)}</span></div>'
+        '<div style="margin-top:3px;font-size:12.5px;color:#a3a3ab">투표 08:00~08:59 · 15:40 이후 확정 · 꼴찌가 쏩니다</div></div>'
+    )
 
     render_season_banner(data, now)
     render_round_strip(data, now, view_day)
@@ -2055,7 +2038,7 @@ def main():
 
     if on_phone:   # 아래쪽 탭바 (엄지로 닿는 곳)
         with st.container(key=mobile.NAV_KEY):
-            tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_term, tab_admin = st.tabs(tab_names(*mobile.TAB_LABELS))
+            tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(tab_names(*mobile.TAB_LABELS))
 
         try:
             import streamlit.components.v1 as components
@@ -2064,8 +2047,8 @@ def main():
         except Exception:
             pass
     else:
-        tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_term, tab_admin = st.tabs(
-            tab_names("🎯 오늘의 대결", "📋 결과·내 기록", "📊 내 통계", "🏆 랭킹", "🛒 상점", "📟 터미널", "🔧 관리자")
+        tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(
+            tab_names("🎯 오늘의 대결", "📋 결과·내 기록", "📊 내 통계", "🏆 랭킹", "🛒 상점", "🔧 관리자")
         )
 
     with tab_play:
@@ -2086,9 +2069,6 @@ def main():
 
     with tab_shop:
         shop.render_shop(data, nick, now.date())
-
-    with tab_term:
-        render_terminal(data, nick)
 
     with tab_admin:
         render_admin(data)
