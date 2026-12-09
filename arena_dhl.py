@@ -7,6 +7,7 @@
 """
 
 import datetime
+import html as _html
 import json
 import re
 import time
@@ -95,8 +96,38 @@ def parse_lotto(payload):
     return rows
 
 
+MIRROR = "https://smok95.github.io/lotto/results"   # 커뮤니티가 동행복권 결과를 옮겨 둔 공개 JSON (해외 서버에서도 열려요)
+
+
+def _mirror_row(d):
+    nums = [_int(n) for n in (d.get("numbers") or [])]
+    prize = {}
+
+    for i, div in enumerate(d.get("divisions") or [], start=1):
+        prize[i] = {"count": _int(div.get("winners")), "amount": _int(div.get("prize"))}
+
+    if len(nums) != 6 or not _int(d.get("draw_no")):
+        return None
+
+    return {"round": _int(d["draw_no"]), "date": _date(str(d.get("date", ""))[:10]), "nums": sorted(nums), "bonus": _int(d.get("bonus_no")), "prize": prize}
+
+
+def latest_round(today):
+    """가장 최근 회차: 미러의 latest.json → 안 열리면 날짜로 계산."""
+
+    try:
+        row = _mirror_row(_get(f"{MIRROR}/latest.json")[0])
+
+        if row:
+            return row["round"]
+    except Exception:
+        pass
+
+    return latest_estimate(today) - (1 if today.weekday() == 5 else 0)
+
+
 def lotto(round_no):
-    """(행 또는 None, 안내 문구, 원본 일부)"""
+    """(행 또는 None, 안내 문구, 원본 일부). 공식 주소가 막혀 있으면 공개 미러로 대신 읽어요."""
 
     errors, raw = [], ""
 
@@ -117,9 +148,18 @@ def lotto(round_no):
 
             errors.append("응답에 그 회차가 없어요")
         except Exception as error:
-            errors.append(str(error)[:80])
+            errors.append(str(error)[:60])
 
-    return None, " / ".join(errors), raw
+    try:   # 공식 주소 접속이 안 될 때: 공개 미러
+        payload, text = _get(f"{MIRROR}/{round_no}.json")
+        row = _mirror_row(payload)
+
+        if row:
+            return row, "", text[:1500]
+    except Exception as error:
+        errors.append("미러: " + str(error)[:50])
+
+    return None, "동행복권 서버가 이 앱 서버의 접속을 받지 않아요(해외 서버 차단으로 보여요). " + " / ".join(errors)[:160], raw
 
 
 def parse_pension(payload):
@@ -145,13 +185,54 @@ def parse_pension(payload):
     return sorted(groups.values(), key=lambda g: -g["round"])
 
 
+def parse_pyony(page_html):
+    """pyony.com 연금복권 회차 목록(글자만 뽑아서 읽음) → parse_pension 과 같은 모양."""
+
+    text = _html.unescape(re.sub(r"<[^>]+>", " ", page_html))
+    heads = list(re.finditer(r"(\d+)\s*회\s*\(\s*(\d{4})\s*년\s*(\d+)\s*월\s*(\d+)\s*일\s*추첨", text))
+    out = []
+
+    for i, m in enumerate(heads):
+        chunk = text[m.end(): heads[i + 1].start() if i + 1 < len(heads) else len(text)]
+        seqs = re.findall(r"(?<!\d)\d(?:\s+\d){5}(?!\d)", chunk)
+        grp = re.search(r"(\d)\s*조", chunk)
+
+        if not seqs or not grp:
+            continue
+
+        rows = [("1", grp.group(1), re.sub(r"\s+", "", seqs[0]))]
+
+        if len(seqs) > 1:
+            rows.append(("보너스", "", re.sub(r"\s+", "", seqs[1])))
+
+        out.append({"round": int(m.group(1)), "date": f"{m.group(2)}-{int(m.group(3)):02d}-{int(m.group(4)):02d}", "rows": rows})
+
+    return out
+
+
 def pension():
-    """(회차 목록, 안내 문구, 원본 일부)"""
+    """(회차 목록, 안내 문구, 원본 일부). 공식 주소가 막혀 있으면 pyony.com 에서 읽어요."""
+
+    note = ""
 
     try:
         payload, text = _get(f"{BASE}/pt720/selectPstPt720WnList.do")
         rows = parse_pension(payload)
 
-        return rows, ("" if rows else "응답을 읽지 못했어요(형식이 바뀌었을 수 있어요)"), text[:1500]
+        if rows:
+            return rows, "", text[:1500]
+
+        note = "공식 응답을 읽지 못했어요"
     except Exception as error:
-        return [], str(error)[:100], ""
+        note = str(error)[:60]
+
+    try:
+        response = requests.get("https://pyony.com/lotto720/rounds/", headers=HEAD, timeout=8)
+        rows = parse_pyony(response.text)
+
+        if rows:
+            return rows, "공식 사이트 접속이 안 돼 pyony.com(연금복권 번호 모음 사이트)에서 읽어 왔어요. 1등·보너스 번호만 보여요.", response.text[:800]
+    except Exception as error:
+        note += " / pyony: " + str(error)[:50]
+
+    return [], note, ""
