@@ -2042,6 +2042,13 @@ def main():
 
     nick = render_account(data)
 
+    if nick:   # 업적은 내 통계 탭을 열지 않아도 달성하는 대로 저장돼요 (스킨·칭호 즉시 해방)
+        try:
+            shop.sync(data, nick, (tier._STATS.get(nick) or {}).get("lp", 0))
+            skins.set_equipped(data)
+        except Exception:
+            pass
+
     try:
         import arena_radar_ui
 
