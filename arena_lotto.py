@@ -4,7 +4,7 @@
 - 번호는 1~35 중 6개 (실제 6/45보다 1등 확률이 약 5배 높지만 여전히 162만 분의 1).
 - 추첨은 서버가 무작위로 뽑아요(번호 6개 + 보너스). 앱이 켜져 있을 때 밀린 회차를 한꺼번에 처리해요.
 - 당첨금은 계좌의 '관리자 조정'(arena_wallet 의 adjust) 항목으로 적립돼요. → 시즌 잔고에 바로 더해져요.
-- 월간 한도: 일일+주간 합쳐 한 달에 3번까지만 당첨돼요. (정규 당첨자가 없으면 그냥 당첨자 없음)
+- 월 당첨 한도 없음. 번호가 맞으면 당첨, 아니면 낙첨이에요.
 - 저장 위치: data["lotto"] = {"entries": {"daily:2026-12-10": {닉키: {...}}}, "draws": {"daily:2026-12-09": {...}}}
 """
 
@@ -18,7 +18,6 @@ DRAW_HOUR = 16
 DRAW_MIN = 30
 NUM_MAX = 35   # 번호 범위 1~NUM_MAX
 MAX_GAMES = 5
-MONTH_LIMIT = 3
 KINDS = {"daily": "일일 로또", "weekly": "주간 로또"}
 PRIZES = {"daily": [100_000, 30_000, 10_000, 3_000, 500], "weekly": [1_000_000, 300_000, 100_000, 30_000, 5_000]}
 _DIR = Path(__file__).resolve().parent / "arena_lotto_pick"
@@ -144,19 +143,6 @@ def _split(ek):
     return kind, rid
 
 
-def _wins_in_month(box, month):
-    count = {}
-
-    for ek, rec in box["draws"].items():
-        if ek.split(":", 1)[1][:7] != month:
-            continue
-
-        for w in rec.get("winners", []):
-            count[w["key"]] = count.get(w["key"], 0) + 1
-
-    return count
-
-
 def settle(data, now, rng=None):
     """추첨 시각이 지난 회차를 모두 추첨하고 당첨금을 적립합니다. 처리한 회차 수를 돌려줍니다."""
 
@@ -170,8 +156,7 @@ def settle(data, now, rng=None):
         bonus = rng.choice([n for n in range(1, NUM_MAX + 1) if n not in nums])
         ents = box["entries"][ek]
         month = rid[:7]
-        wins = _wins_in_month(box, month)
-        eligible = sorted(k for k in ents if wins.get(k, 0) < MONTH_LIMIT)
+        eligible = sorted(ents)
         found = []
 
         for k in eligible:
@@ -240,8 +225,7 @@ def render(data, nick, now=None):
     st.markdown(
         '<div style="padding:10px 12px;border:1px solid #2f2f36;border-radius:14px;background:#141417;font-size:13px;color:#c8c8ce;line-height:1.6">'
         '🎟 <b>MTNW 로또</b> · 무료 참여 · 당첨금은 내 계좌 잔고에 바로 더해져요.<br>'
-        f'일일: 평일 {DRAW_HOUR}:{DRAW_MIN:02d} 추첨 · 주간: 매주 금요일 {DRAW_HOUR}:{DRAW_MIN:02d} 추첨 · 번호 1~{NUM_MAX} 중 6개 · '
-        f'일일+주간 합쳐 <b>월 {MONTH_LIMIT}회</b>까지만 당첨돼요.</div>',
+        f'일일: 평일 {DRAW_HOUR}:{DRAW_MIN:02d} 추첨 · 주간: 매주 금요일 {DRAW_HOUR}:{DRAW_MIN:02d} 추첨 · 번호 1~{NUM_MAX} 중 6개 · 번호가 맞으면 당첨이에요.</div>',
         unsafe_allow_html=True,
     )
     view = st.radio("로또 화면", ["☀ 일일", "▦ 주간", "📜 결과·내 기록", "🏛 동행복권"], horizontal=True, key="lotto_view", label_visibility="collapsed")
@@ -324,7 +308,7 @@ def _render_results(data, key, st):
                     elif mine_win:
                         tag = f"🍀 행운 당첨! {mine_win['prize']:,}원 적립"
                     elif ranked:
-                        tag = "당첨 조건은 맞았지만 월 한도(3회)로 지급되지 않았어요"
+                        tag = "당첨 처리 기록이 없어요"
                     else:
                         tag = "아쉽게도 낙첨"
 
