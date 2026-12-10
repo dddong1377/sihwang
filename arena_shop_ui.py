@@ -33,8 +33,7 @@ def _signed(value):
 # ---------------------------------------------------------------
 
 def live_peak(data, key):
-    """지금 계좌 = 시즌 잔고(대결 손익 + 상점 사용 + 로또 등 조정) + 현물 실현손익 + 롱·숏 실현손익.
-    구매한 주식·열린 포지션에 묶인 돈은 빼지 않고(평가는 하지 않음) 그대로 계좌에 있는 것으로 봐요."""
+    """지금 총 자산 = 시즌 잔고(대결 손익 + 상점 사용 + 로또 등 조정) + 투자 손익(현물·롱숏 실현 + 평가). 화면의 '총 자산'과 같은 값이에요."""
 
     import arena_margin as mg
 
@@ -43,7 +42,14 @@ def live_peak(data, key):
     account = wallet.season_account(data, key, now.year, now.month)
     realized = inv.replay(inv.trades_of(data, key, month))[1]
 
-    return int(round(account["balance"] + realized + mg.realized(data, key, month)))
+    peak = int(round(account["balance"] + realized + mg.realized(data, key, month)))
+
+    try:   # 보유 종목·열린 포지션 평가손익까지 포함한 총 자산 (시세는 캐시된 값 · 보유가 없으면 조회하지 않아요)
+        peak = max(peak, int(round(iv.season_summary(data, key, now.year, now.month, now.date())["equity"])))
+    except Exception:
+        pass
+
+    return peak
 
 
 def sync(data, nick, lp_now=0):
@@ -177,19 +183,28 @@ def render_account(data, nick, today):
     key = store.nick_key(nick)
     account = wallet.current_account(data, key, today)
     last = account["days"][-1] if account["days"] else None
-    ret = account["ret"]
+    mine = iv.season_summary(data, key, today.year, today.month, today)
+    # 하나의 계좌: 총 자산 = 대결·상점·로또 잔고 + 투자 손익(현물 평가·실현 + 롱·숏 평가·실현). 아래 카드가 같은 식으로 나뉘어 보여요.
+    spot_pnl = mine["unrealized"] + mine["realized"]
+    lev_pnl = mine["lev_unrealized"] + mine["lev_realized"]
+    invest_pnl = spot_pnl + lev_pnl
+    equity = mine["equity"]
+    ret = mine["ret"]
 
-    sub = f"시즌 수익률 {ret:+.2f}% · 시작 {wallet.short_won(wallet.START)}"
+    sub = f"총 수익률 {ret:+.2f}% · 시작 {wallet.short_won(wallet.START)}"
 
     if account["spent"]:
         sub += f" · 상점 사용 {wallet.short_won(account['spent'])}"
 
     md(ui.frag(ui.section("내 계좌", "💰")))
     md(
-        f'<div class="ar-wal"><div class="k">{today.month}월 시즌 잔고</div>'
-        f'<div class="v {_tone(account["balance"] - wallet.START)}">{wallet.won(account["balance"])}</div>'
-        f'<div class="s">{sub}</div>{_curve_svg(account["curve"], wallet.START)}</div>'
+        f'<div class="ar-wal"><div class="k">{today.month}월 시즌 총 자산 (잔고 + 투자 손익)</div>'
+        f'<div class="v {_tone(equity - wallet.START)}">{wallet.won(equity)}</div>'
+        f'<div class="s">{sub}</div>'
+        f'<div class="s">잔고 {wallet.won(account["balance"])} + 투자 손익 {wallet.won(invest_pnl, sign=True)}</div>'
+        f'{_curve_svg(account["curve"], wallet.START)}</div>'
     )
+    st.caption("그래프는 대결·상점·로또로 바뀐 잔고의 흐름이에요. 주식·지수·코인 투자 손익은 총 자산에 더해져요.")
 
     md(ui.frag(ui.stat_cards([
         {"k": "시즌 손익", "v": _signed(account["pnl"]), "s": f"{len(account['days'])}일 · 대결당 {wallet.short_won(wallet.STAKE)} 투자"},
@@ -227,13 +242,12 @@ def render_account(data, nick, today):
     else:
         st.caption("대결이 판정되면 오늘의 투자 내역과 잔고 변화가 여기에 나타나요. (장마감 15:40 이후 확정)")
 
-    mine = iv.season_summary(data, key, today.year, today.month, today)
-
-    if mine["trades"]:
-        md(ui.frag(ui.stat_cards([
-            {"k": "주식 포함 총 자산", "v": wallet.short_won(mine["equity"]), "s": f"총 수익률 {mine['ret']:+.2f}%"},
-            {"k": "주식 손익", "v": wallet.short_won(mine["unrealized"] + mine["realized"], sign=True), "s": f"평가 {wallet.short_won(mine['unrealized'], sign=True)} · 실현 {wallet.short_won(mine['realized'], sign=True)}"},
-        ])))
+    md(ui.frag(ui.stat_cards([
+        {"k": "잔고 (대결·상점·로또)", "v": wallet.short_won(account["balance"]), "s": "투자 손익은 제외한 값"},
+        {"k": "투자 손익 (현물 + 롱·숏)", "v": wallet.short_won(invest_pnl, sign=True),
+         "s": f"현물 {wallet.short_won(spot_pnl, sign=True)} · 롱·숏 {wallet.short_won(lev_pnl, sign=True)}"},
+        {"k": "총 자산", "v": wallet.short_won(equity), "s": f"= 잔고 + 투자 손익 · 총 수익률 {ret:+.2f}%"},
+    ])))
 
     seasons = wallet.past_seasons(data, key, today)
     past_months = {m for m in {t.get("month") for t in inv.trades_of(data, key)} if m and m < f"{today.year:04d}-{today.month:02d}"}
