@@ -53,6 +53,7 @@ SKINS = {
     "frost": {"name": "눈물의 서리", "rarity": "업적", "bg": "linear-gradient(135deg,#e4f3ff,#8fb8e6 60%,#4b6fa0)", "ring": "0 0 0 2px #fff,0 0 12px rgba(150,190,240,.8)", "price": 0, "ach": "miss_5"},
     "glass": {"name": "깨지지 않는 유리", "rarity": "업적", "bg": "linear-gradient(135deg,rgba(255,255,255,.75),rgba(180,210,255,.35))", "ring": "0 0 0 2px #ffffff,0 0 16px rgba(200,225,255,.9)", "price": 0, "ach": "miss_8"},
     "lp_gold": {"name": "골드 티어", "rarity": "업적", "bg": "linear-gradient(135deg,#ffe9a0,#e0a400)", "ring": "0 0 0 2px #fff0b0,0 0 14px rgba(240,180,0,.8)", "price": 0, "ach": "lp_100"},
+    "lp_emerald": {"name": "에메랄드 티어", "rarity": "업적", "bg": "linear-gradient(135deg,#8ff5c4,#14b07a 60%,#0a5a45)", "ring": "0 0 0 2px #d2ffe9,0 0 16px rgba(40,220,150,.85)", "price": 0, "ach": "lp_250"},
     "lp_master": {"name": "마스터 레드", "rarity": "업적", "bg": "linear-gradient(135deg,#ff5d6d,#7b0f2b 70%)", "ring": "0 0 0 3px #ffc0c8,0 0 20px rgba(255,60,90,.9)", "price": 0, "ach": "lp_450"},
 }
 
