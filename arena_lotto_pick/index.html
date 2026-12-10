@@ -41,8 +41,8 @@ button{font:inherit;cursor:pointer;border:0}button:disabled{opacity:.4;cursor:no
 <div id="app"></div>
 <script>
 const S=(t,x)=>window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:t},x||{}),"*");
-let A={kind:"daily",rid:"",mine:null,mine_mode:null,label:""},st={mode:"auto",tickets:[],sent:false,rid:""},lastArgs="",lastH=0;const $=id=>document.getElementById(id),app=$("app");
-function sample(){const a=[];while(a.length<6){const n=1+Math.floor(Math.random()*45);if(!a.includes(n))a.push(n)}return a.sort((x,y)=>x-y)}
+let A={kind:"daily",rid:"",mine:null,mine_mode:null,label:"",maxn:35},st={mode:"auto",tickets:[],sent:false,rid:""},lastArgs="",lastH=0;const $=id=>document.getElementById(id),app=$("app");
+function sample(){const a=[];while(a.length<6){const n=1+Math.floor(Math.random()*A.maxn);if(!a.includes(n))a.push(n)}return a.sort((x,y)=>x-y)}
 const uid=()=>"t"+Date.now().toString(36)+Math.random().toString(36).slice(2,7),L=()=>!!(A.mine&&A.mine.length);
 const nt=()=>({id:uid(),nums:st.mode==="manual"?[]:sample(),confirmed:st.mode==="auto"});
 function reset(){st={mode:"auto",tickets:[nt()],sent:false,rid:A.rid}}
@@ -55,9 +55,9 @@ function html(){const lk=L(),tk=lk?A.mine.map((n,i)=>({nums:n.slice(),confirmed:
   <div class="same" style="display:${man?"flex":"none"}"><div><b style="font-size:13px">같은 번호로 수량 추가</b><div class="hint">${same?`기준: ${same.nums.join(" · ")} · 최대 ${Math.max(rem,0)}게임 더`:"수동 번호 6개를 확정하면 복제할 수 있어요."}</div></div>
   <div class="controls"><div class="qty"><label class="hint" for="q">수량</label><input id="q" type="number" min="1" max="4" value="${st.qty||1}"></div><button class="btn pink" data-act="same" ${!same||rem<=0||dis0?"disabled":""}>같은 번호로 추가</button></div></div></div>`;
   h+='<div class="tickets">'+tk.map((t,i)=>{const dis=lk||t.confirmed||st.mode==="auto"||dis0,g=String.fromCharCode(65+i);
-    return `<article class="ticket"><div class="th"><div class="logo">LOTTO <em>6/45</em></div><div class="kind">${A.kind.toUpperCase()}</div></div><div class="tr">${A.label} · ${String(A.rid).slice(5).replace("-","/")} 회차</div>
-    <div class="tm">선택 방식 : ${mode==="manual"?"수동":"자동"}<br>게임 번호 : ${g} 게임</div><div class="dash"></div><div class="gl">${g} 게임 · 1~45 중 6개</div>
-    <div class="balls">${Array.from({length:45},(_,j)=>`<button class="ball ${t.nums.includes(j+1)?"sel":""}" data-act="ball" data-i="${i}" data-n="${j+1}" ${dis?"disabled":""} aria-label="${j+1}번">${j+1}</button>`).join("")}</div>
+    return `<article class="ticket"><div class="th"><div class="logo">LOTTO <em>6/${A.maxn}</em></div><div class="kind">${A.kind.toUpperCase()}</div></div><div class="tr">${A.label} · ${String(A.rid).slice(5).replace("-","/")} 회차</div>
+    <div class="tm">선택 방식 : ${mode==="manual"?"수동":"자동"}<br>게임 번호 : ${g} 게임</div><div class="dash"></div><div class="gl">${g} 게임 · 1~${A.maxn} 중 6개</div>
+    <div class="balls">${Array.from({length:A.maxn},(_,j)=>`<button class="ball ${t.nums.includes(j+1)?"sel":""}" data-act="ball" data-i="${i}" data-n="${j+1}" ${dis?"disabled":""} aria-label="${j+1}번">${j+1}</button>`).join("")}</div>
     <div class="dash"></div><div class="tb"><span>선택 번호</span><b>${t.nums.slice().sort((a,b)=>a-b).join(" · ")}</b></div><div class="tb"><span>금액</span><b>FREE</b></div>
     <div class="st">${t.confirmed?"✓ 번호 확정":st.mode==="auto"?"자동 생성 완료":"번호 "+t.nums.length+"/6 선택"}</div>
     ${lk?"":`<div class="ta"><button class="outline" data-act="regen" data-i="${i}" ${(t.confirmed&&st.mode==="manual")||dis0?"disabled":""}>${st.mode==="auto"?"번호 재생성":"번호 초기화"}</button><button class="btn pink" data-act="confirm" data-i="${i}" ${t.confirmed||dis0||t.nums.length!==6?"disabled":""}>번호 확정</button></div>`}</article>`}).join("")+"</div>";
@@ -78,7 +78,7 @@ app.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(!b||b
   else if(a==="same"){const src=[...st.tickets].reverse().find(x=>x.confirmed&&x.nums.length===6),q=Math.max(1,Math.min(4,parseInt($("q")&&$("q").value,10)||1)),n=Math.min(q,5-st.tickets.length);st.qty=q;for(let k=0;k<n&&src;k++)st.tickets.push({id:uid(),nums:src.nums.slice(),confirmed:true})}
   else if(a==="submit"&&!st.sent&&st.tickets.every(x=>x.confirmed)){st.sent=true;S("streamlit:setComponentValue",{value:{id:uid(),kind:A.kind,rid:A.rid,mode:st.mode,games:st.tickets.map(x=>x.nums.slice().sort((p,q)=>p-q))},dataType:"json"})}
   render()});
-window.addEventListener("message",e=>{const d=e.data;if(!d||d.type!=="streamlit:render")return;const a=d.args||{},key=JSON.stringify([a.kind,a.rid,a.mine,a.mine_mode,a.label]);
+window.addEventListener("message",e=>{const d=e.data;if(!d||d.type!=="streamlit:render")return;const a=d.args||{},key=JSON.stringify([a.kind,a.rid,a.mine,a.mine_mode,a.label,a.maxn]);
   if(key===lastArgs)return;   // 같은 내용이면 다시 그리지 않아요
   lastArgs=key;A=Object.assign(A,a);if(st.rid!==A.rid)reset();if(!L()&&st.sent&&!A.mine)st.sent=false;render()});
 new ResizeObserver(fit).observe(app);S("streamlit:componentReady",{apiVersion:1});reset();render();
