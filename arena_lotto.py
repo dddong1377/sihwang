@@ -1,9 +1,10 @@
 """MTNW 로또 (상점 탭 안의 '🎟 로또').
 
-- 일일 로또: 매일 20:00 추첨 / 주간 로또: 매주 토요일 20:00 추첨. 20:00 이후 등록하면 다음 회차예요.
+- 일일 로또: 평일(월~금) 16:30 추첨 / 주간 로또: 매주 금요일 16:30 추첨. 추첨 시각 이후 등록하면 다음 회차예요.
+- 번호는 1~35 중 6개 (실제 6/45보다 1등 확률이 약 5배 높지만 여전히 162만 분의 1).
 - 추첨은 서버가 무작위로 뽑아요(번호 6개 + 보너스). 앱이 켜져 있을 때 밀린 회차를 한꺼번에 처리해요.
 - 당첨금은 계좌의 '관리자 조정'(arena_wallet 의 adjust) 항목으로 적립돼요. → 시즌 잔고에 바로 더해져요.
-- 월간 한도: 일일+주간 합쳐 한 달에 3번까지만 당첨돼요. 정규 당첨자가 없으면 한도가 남은 참여자 중 1명이 '행운 당첨'이에요.
+- 월간 한도: 일일+주간 합쳐 한 달에 3번까지만 당첨돼요. (정규 당첨자가 없으면 그냥 당첨자 없음)
 - 저장 위치: data["lotto"] = {"entries": {"daily:2026-12-10": {닉키: {...}}}, "draws": {"daily:2026-12-09": {...}}}
 """
 
@@ -13,12 +14,13 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 KST = ZoneInfo("Asia/Seoul")
-DRAW_HOUR = 20
+DRAW_HOUR = 16
+DRAW_MIN = 30
+NUM_MAX = 35   # 번호 범위 1~NUM_MAX
 MAX_GAMES = 5
 MONTH_LIMIT = 3
 KINDS = {"daily": "일일 로또", "weekly": "주간 로또"}
 PRIZES = {"daily": [100_000, 30_000, 10_000, 3_000, 500], "weekly": [1_000_000, 300_000, 100_000, 30_000, 5_000]}
-LUCKY = {"daily": 3_000, "weekly": 30_000}   # 행운 당첨 지급액 (정규 4등과 같게)
 _DIR = Path(__file__).resolve().parent / "arena_lotto_pick"
 _rng = random.SystemRandom()
 
@@ -30,19 +32,25 @@ _rng = random.SystemRandom()
 def draw_time(kind, rid):
     day = datetime.date.fromisoformat(rid)
 
-    return datetime.datetime(day.year, day.month, day.day, DRAW_HOUR, 0, tzinfo=KST)
+    return datetime.datetime(day.year, day.month, day.day, DRAW_HOUR, DRAW_MIN, tzinfo=KST)
 
 
 def next_round(kind, now):
-    """지금 등록하면 들어가는 회차 (회차 id = 추첨 날짜)."""
+    """지금 등록하면 들어가는 회차 (회차 id = 추첨 날짜). 일일=평일, 주간=금요일."""
 
     day = now.date()
 
     if kind == "weekly":
-        day += datetime.timedelta(days=(5 - day.weekday()) % 7)
+        day += datetime.timedelta(days=(4 - day.weekday()) % 7)
 
-    if now >= draw_time(kind, day.isoformat()):
-        day += datetime.timedelta(days=7 if kind == "weekly" else 1)
+        if now >= draw_time(kind, day.isoformat()):
+            day += datetime.timedelta(days=7)
+    else:
+        if now >= draw_time(kind, day.isoformat()):
+            day += datetime.timedelta(days=1)
+
+        while day.weekday() >= 5:
+            day += datetime.timedelta(days=1)
 
     return day.isoformat()
 
@@ -71,7 +79,7 @@ def valid_games(games):
         except (TypeError, ValueError):
             return None
 
-        if len(nums) != 6 or len(set(nums)) != 6 or nums[0] < 1 or nums[-1] > 45:
+        if len(nums) != 6 or len(set(nums)) != 6 or nums[0] < 1 or nums[-1] > NUM_MAX:
             return None
 
         out.append(nums)
@@ -104,7 +112,7 @@ def register(data, key, nick, kind, rid, games, mode, now):
     games = valid_games(games)
 
     if games is None:
-        return False, "번호가 올바르지 않아요. (게임당 1~45 중 6개, 최대 5게임)"
+        return False, f"번호가 올바르지 않아요. (게임당 1~{NUM_MAX} 중 6개, 최대 5게임)"
 
     if rid != next_round(kind, now):
         return False, "이 회차는 이미 마감됐어요. 화면을 새로고침해 주세요."
@@ -158,8 +166,8 @@ def settle(data, now, rng=None):
 
     for ek in due_rounds(data, now):
         kind, rid = _split(ek)
-        nums = sorted(rng.sample(range(1, 46), 6))
-        bonus = rng.choice([n for n in range(1, 46) if n not in nums])
+        nums = sorted(rng.sample(range(1, NUM_MAX + 1), 6))
+        bonus = rng.choice([n for n in range(1, NUM_MAX + 1) if n not in nums])
         ents = box["entries"][ek]
         month = rid[:7]
         wins = _wins_in_month(box, month)
@@ -173,11 +181,6 @@ def settle(data, now, rng=None):
                 found.append({"key": k, "nick": ents[k]["nick"], "rank": min(ranks), "prize": PRIZES[kind][min(ranks) - 1]})
 
         method = "regular"
-
-        if not found and eligible:
-            pick = rng.choice(eligible)
-            found = [{"key": pick, "nick": ents[pick]["nick"], "rank": 0, "prize": LUCKY[kind]}]
-            method = "lucky"
 
         for w in found:
             entry = data.setdefault("shop", {}).setdefault(w["key"], {})
@@ -237,8 +240,8 @@ def render(data, nick, now=None):
     st.markdown(
         '<div style="padding:10px 12px;border:1px solid #2f2f36;border-radius:14px;background:#141417;font-size:13px;color:#c8c8ce;line-height:1.6">'
         '🎟 <b>MTNW 로또</b> · 무료 참여 · 당첨금은 내 계좌 잔고에 바로 더해져요.<br>'
-        f'일일: 매일 {DRAW_HOUR}시 추첨 · 주간: 매주 토요일 {DRAW_HOUR}시 추첨 · 일일+주간 합쳐 <b>월 {MONTH_LIMIT}회</b>까지만 당첨돼요. '
-        '정규 당첨자가 없으면 한도가 남은 참여자 중 1명이 <b>행운 당첨</b>으로 뽑혀요.</div>',
+        f'일일: 평일 {DRAW_HOUR}:{DRAW_MIN:02d} 추첨 · 주간: 매주 금요일 {DRAW_HOUR}:{DRAW_MIN:02d} 추첨 · 번호 1~{NUM_MAX} 중 6개 · '
+        f'일일+주간 합쳐 <b>월 {MONTH_LIMIT}회</b>까지만 당첨돼요.</div>',
         unsafe_allow_html=True,
     )
     view = st.radio("로또 화면", ["☀ 일일", "▦ 주간", "📜 결과·내 기록", "🏛 동행복권"], horizontal=True, key="lotto_view", label_visibility="collapsed")
@@ -250,7 +253,7 @@ def render(data, nick, now=None):
         mine = ((box.get("entries") or {}).get(f"{kind}:{rid}") or {}).get(key)
         prizes = PRIZES[kind]
         st.markdown(
-            f"**{KINDS[kind]}** · 다음 추첨 {rid[5:].replace('-', '/')} {DRAW_HOUR}:00 · 참여자 {len((box.get('entries') or {}).get(f'{kind}:{rid}') or {})}명<br>"
+            f"**{KINDS[kind]}** · 다음 추첨 {rid[5:].replace('-', '/')} {DRAW_HOUR}:{DRAW_MIN:02d} · 참여자 {len((box.get('entries') or {}).get(f'{kind}:{rid}') or {})}명<br>"
             + " · ".join(f"{i + 1}등 {p:,}원" for i, p in enumerate(prizes)),
             unsafe_allow_html=True,
         )
@@ -261,7 +264,7 @@ def render(data, nick, now=None):
 
         ev = comp(
             kind=kind, rid=rid, mine=(mine or {}).get("games"), mine_mode=(mine or {}).get("mode"),
-            label=KINDS[kind], key=f"lotto_{kind}", default=None,
+            label=KINDS[kind], maxn=NUM_MAX, key=f"lotto_{kind}", default=None,
         )
         done = st.session_state.setdefault("lotto_done", set())
 
