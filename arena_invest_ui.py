@@ -1422,12 +1422,16 @@ def _closed_rows(data, key, month, kind):
     return sorted(out, key=lambda r: str(r.get("closed_at", "")), reverse=True)
 
 
-def _stat_line(rows):
-    pnls = [float(r.get("pnl", 0)) for r in rows]
-    wins = sum(1 for v in pnls if v > 0)
-    total = sum(pnls)
+def _stat_line(rows, extra=None):
+    """rows 의 통계. extra 는 mg.arch_stat() 으로 얻은 '접어 둔 오래된 기록' 합계를 더해요."""
 
-    return {"n": len(rows), "wins": wins, "rate": wins / len(rows) * 100 if rows else 0.0, "total": total, "best": max(pnls, default=0.0), "worst": min(pnls, default=0.0)}
+    pnls = [float(r.get("pnl", 0)) for r in rows]
+    ex = extra or {"n": 0, "wins": 0, "pnl": 0.0, "best": 0.0, "worst": 0.0}
+    n = len(rows) + ex["n"]
+    wins = sum(1 for v in pnls if v > 0) + ex["wins"]
+
+    return {"n": n, "wins": wins, "rate": wins / n * 100 if n else 0.0, "total": sum(pnls) + ex["pnl"],
+            "best": max(pnls + [ex["best"]], default=0.0), "worst": min(pnls + [ex["worst"]], default=0.0)}
 
 
 def _margin_table(rows, limit=30):
@@ -1467,8 +1471,11 @@ def drag_history(data, nick, limit=6):
     rows = _closed_rows(data, key, inv.month_text(datetime.datetime.now(KST).year, datetime.datetime.now(KST).month), "drag")
     md(ui.frag(ui.section("내 드래그 기록", "🖱")))
 
-    if rows:
-        _stat_cards(_stat_line(rows))
+    month_now = inv.month_text(datetime.datetime.now(KST).year, datetime.datetime.now(KST).month)
+    extra = mg.arch_stat(data, key, month_now, "drag")
+
+    if rows or extra["n"]:
+        _stat_cards(_stat_line(rows, extra))
 
     _margin_table(rows, limit)
 
@@ -1479,7 +1486,7 @@ def _history(data, nick, today, summary):
     month = inv.month_text(today.year, today.month) if scope == "이번 시즌" else None
     drag, fut, stk = (_closed_rows(data, key, month, k) for k in ("drag", "future", "stock"))
     spot = sorted(summary["trades"], key=lambda t: str(t.get("at", "")), reverse=True) if month else []
-    sd, sf, ss = _stat_line(drag), _stat_line(fut), _stat_line(stk)
+    sd, sf, ss = (_stat_line(rows_, mg.arch_stat(data, key, month, k)) for rows_, k in ((drag, "drag"), (fut, "future"), (stk, "stock")))
     realized_spot = summary["realized"] if month else 0.0
     open_pnl = (summary["unrealized"] + summary.get("lev_unrealized", 0.0)) if month else 0.0
     total = sd["total"] + sf["total"] + ss["total"] + realized_spot + open_pnl
