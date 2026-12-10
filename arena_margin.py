@@ -5,6 +5,8 @@
 - 손실이 증거금의 90%에 닿으면 강제 청산 (앱이 열려 있을 때 확인)
 - 손절·익절 % 는 '증거금 대비 수익률'(레버리지가 반영된 값)이에요.
 기록: data["invest"][key]["margin"] = [{id, month, code, name, dir, lev, qty, entry, margin, at, state, ...}]
+요약: data["invest"][key]["margin_arch"] = {월: {종류: {n, wins, pnl, best, worst}}}  — 오래된 닫힌 기록을 접어 넣은 합계 (종류: drag / future / stock)
+      실현손익(realized)과 통계는 상세 기록 + 요약을 더해서 계산하므로, 접어도 잔고와 손익은 그대로예요.
 """
 
 import re
@@ -12,7 +14,8 @@ import uuid
 
 MAX_LEV = 10
 LIQ_LOSS = 0.9        # 증거금의 90% 손실이면 강제 청산
-MAX_ROWS = 300
+KEEP_CLOSED = 400     # 닫힌 기록은 최근 이만큼만 상세로 남겨요
+COMPACT_AT = 700      # 닫힌 기록이 이만큼 넘으면 오래된 것을 요약으로 접어요 (몇 만 건이어도 저장 크기가 일정해요)
 MAX_OPEN = 20
 
 
@@ -53,8 +56,76 @@ def locked(data, key, month):
     return sum(p["margin"] for p in open_of(data, key, month))
 
 
+def kind_of(r):
+    """닫힌 기록의 종류: drag(드래그) / future(지수·코인 직접) / stock(주식 롱·숏)."""
+
+    if r.get("reason") == "드래그":
+        return "drag"
+
+    return "future" if str(r.get("code", "")).startswith("IX:") else "stock"
+
+
+def _arch(data, key):
+    return (((data.get("invest") or {}).get(key) or {}).get("margin_arch")) or {}
+
+
+def arch_stat(data, key, month=None, kind=None):
+    """접어 둔 오래된 기록의 합계 {n, wins, pnl, best, worst}. month/kind 가 None 이면 전체."""
+
+    out = {"n": 0, "wins": 0, "pnl": 0.0, "best": 0.0, "worst": 0.0}
+
+    for m, kinds in _arch(data, key).items():
+        if month is not None and m != month:
+            continue
+
+        for k, v in kinds.items():
+            if kind is not None and k != kind:
+                continue
+
+            out["n"] += int(v.get("n", 0))
+            out["wins"] += int(v.get("wins", 0))
+            out["pnl"] += float(v.get("pnl", 0.0))
+            out["best"] = max(out["best"], float(v.get("best", 0.0)))
+            out["worst"] = min(out["worst"], float(v.get("worst", 0.0)))
+
+    return out
+
+
 def realized(data, key, month):
-    return sum(r.get("pnl", 0.0) for r in rows_of(data, key, month) if r.get("state") == "closed")
+    return sum(r.get("pnl", 0.0) for r in rows_of(data, key, month) if r.get("state") == "closed") + arch_stat(data, key, month)["pnl"]
+
+
+def compact(data, key):
+    """닫힌 기록이 COMPACT_AT 건을 넘으면 오래된 것부터 KEEP_CLOSED 건만 남기고 월·종류별 합계로 접어요. 열린 포지션은 건드리지 않아요."""
+
+    entry = (data.get("invest") or {}).get(key) or {}
+    rows = entry.get("margin")
+
+    if not rows:
+        return 0
+
+    closed = [r for r in rows if r.get("state") == "closed"]
+
+    if len(closed) <= COMPACT_AT:
+        return 0
+
+    closed.sort(key=lambda r: (str(r.get("closed_at", "")), str(r.get("id", ""))))
+    fold = closed[: len(closed) - KEEP_CLOSED]
+    arch = entry.setdefault("margin_arch", {})
+
+    for r in fold:
+        slot = arch.setdefault(str(r.get("month", "")), {}).setdefault(kind_of(r), {"n": 0, "wins": 0, "pnl": 0.0, "best": 0.0, "worst": 0.0})
+        pnl = float(r.get("pnl", 0.0))
+        slot["n"] += 1
+        slot["wins"] += 1 if pnl > 0 else 0
+        slot["pnl"] += pnl
+        slot["best"] = max(slot["best"], pnl)
+        slot["worst"] = min(slot["worst"], pnl)
+
+    gone = {id(r) for r in fold}
+    rows[:] = [r for r in rows if id(r) not in gone]
+
+    return len(fold)
 
 
 def codes_open(data, key, month):
@@ -73,9 +144,7 @@ def open_position(data, key, month, order, now_text):
         return "주문 내용이 올바르지 않아요."
 
     rows = data.setdefault("invest", {}).setdefault(key, {}).setdefault("margin", [])
-
-    if len(rows) >= MAX_ROWS:
-        return f"롱·숏 기록이 너무 많아요. (최대 {MAX_ROWS}건)"
+    compact(data, key)
 
     if len([r for r in rows if r.get("month") == month and r.get("state") == "open"]) >= MAX_OPEN:
         return f"동시에 열 수 있는 포지션은 {MAX_OPEN}개까지예요."
