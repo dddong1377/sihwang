@@ -1987,6 +1987,18 @@ def main():
             ui.set_avatars(data.get("users"))
             skins.set_equipped(data)
             apply_tiers(data)
+
+        due = arena_lotto.due_official(data, now) if flags.on(data, "lotto") else []
+
+        if due:   # 동행복권 구매 정산: 공식 결과를 읽을 수 있는 회차만 (못 읽으면 다음 실행에 다시)
+            found = arena_lotto.fetch_official(due)
+
+            if found:
+                store.update(lambda d: arena_lotto.settle_official(d, found, now))
+                data = store.load_cached()
+                ui.set_avatars(data.get("users"))
+                skins.set_equipped(data)
+                apply_tiers(data)
     except Exception:
         pass
 
