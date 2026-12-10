@@ -1012,6 +1012,20 @@ def cached_candles(code):
     return glb.intraday_candles(code)
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def deep_candles(code):
+    """최근 분봉 앞에 과거 분봉(최근 약 2주)을 이어 붙여요. (캔들목록, 안내문구)"""
+
+    base = [list(c) for c in cached_candles(code)]
+
+    try:
+        import arena_hist
+
+        return arena_hist.history(code, base)
+    except Exception as error:
+        return base, f"과거 이어붙이기 실패: {str(error)[:60]}"
+
+
 def _live_fragment(func, every=1):
     """몇 초마다 스스로 다시 그리는 조각 (지원하지 않는 버전이면 일반 함수)."""
 
@@ -1135,7 +1149,7 @@ def _roll_candles(candles, price, now_ms):
     else:
         prev = candles[-1][4] if candles else price
         candles.append([minute, prev, max(prev, price), min(prev, price), price, 0.0])
-        del candles[:-120]
+        del candles[:-4000]
 
 
 @_live_fragment
@@ -1154,7 +1168,9 @@ def drag_live(nick, code, name, today):
     on = bool(state.get("iv_dr_on"))
 
     if can_key not in state or not state[can_key]:
-        state[can_key] = [list(c) for c in cached_candles(code)]
+        deep, note = deep_candles(code)
+        state[can_key] = [list(c) for c in deep]
+        state[f"iv_hn_{code}"] = note
         state.setdefault(tick_key, [])
 
     candles, ticks = state[can_key], state[tick_key]
@@ -1185,8 +1201,9 @@ def drag_live(nick, code, name, today):
     last = ticks[-1] if ticks else ([candles[-1][0], candles[-1][4]] if candles else None)
     lev = int(state.get("iv_dr_lev") or 5)
     amount = float(state.get("iv_dr_amt") or 1_000_000)
+    shown = candles[-900:] if on else candles   # 켜져 있을 땐 1초마다 다시 보내니 가볍게, 꺼져 있을 땐 과거 전부
     ev = drag_chart(
-        candles, last, lev, amount, ix.NAMES.get(code, code), f"{lev}배 · 증거금 {wallet.short_won(amount)}", book=book, stats={"chg": chg, "src": src},
+        shown, last, lev, amount, ix.NAMES.get(code, code), f"{lev}배 · 증거금 {wallet.short_won(amount)}", book=book, stats={"chg": chg, "src": src},
         marks=state.get(mark_key, []), result=state.get(f"iv_dr_res_{code}"), enabled=on, key=f"iv_drag_{code}",
     )
     done = state.setdefault("iv_dr_done", set())
@@ -1216,6 +1233,10 @@ def render_drag(nick, today, code, name, free):
         st.warning("투자 가능 금액이 부족해요. (예치금 500만원은 남겨야 해요)")
 
     drag_live(nick, code, name, today)
+    note = st.session_state.get(f"iv_hn_{code}")
+
+    if note:
+        st.caption(f"ℹ {note} (코인이 아닌 종목은 최근 구간만 보여요)")
 
     if not on:
         st.caption("위 스위치를 켜면 차트가 움직이고 드래그할 수 있어요. 다른 화면을 볼 때는 꺼 두면 시세 조회를 아껴요.")
