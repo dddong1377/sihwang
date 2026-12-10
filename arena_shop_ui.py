@@ -32,12 +32,33 @@ def _signed(value):
 # 업적 동기화 (달성하면 저장해서 영구 해방)
 # ---------------------------------------------------------------
 
+def live_peak(data, key):
+    """지금 계좌 = 시즌 잔고(대결 손익 + 상점 사용 + 로또 등 조정) + 현물 실현손익 + 롱·숏 실현손익.
+    구매한 주식·열린 포지션에 묶인 돈은 빼지 않고(평가는 하지 않음) 그대로 계좌에 있는 것으로 봐요."""
+
+    import arena_margin as mg
+
+    now = datetime.datetime.now(KST)
+    month = inv.month_text(now.year, now.month)
+    account = wallet.season_account(data, key, now.year, now.month)
+    realized = inv.replay(inv.trades_of(data, key, month))[1]
+
+    return int(round(account["balance"] + realized + mg.realized(data, key, month)))
+
+
 def sync(data, nick, lp_now=0):
-    """업적 달성 여부를 계산해 처음 달성한 것은 저장합니다. 지표(dict)를 돌려줍니다."""
+    """업적 달성 여부를 계산해 처음 달성한 것은 저장합니다. 지표(dict)를 돌려줍니다.
+    '계좌 도달' 업적은 대결 손익만이 아니라 투자·드래그·로또로 번 돈까지 합친 계좌 기준이에요."""
 
     key = store.nick_key(nick)
     shop = (data.get("shop") or {}).get(key) or {}
     values = skins.metrics(data, key, lp_now, shop.get("max_lp", 0))
+
+    try:
+        values["peak"] = max(values["peak"], int(shop.get("max_peak", 0) or 0), live_peak(data, key))
+    except Exception:
+        values["peak"] = max(values["peak"], int(shop.get("max_peak", 0) or 0))
+
     done = skins.achieved(values)
     known = set(shop.get("earned") or [])
     new = done - known
@@ -47,12 +68,14 @@ def sync(data, nick, lp_now=0):
             entry = d["shop"].setdefault(key, {})
             entry["earned"] = sorted(set(entry.get("earned") or []) | done)
             entry["max_lp"] = max(int(entry.get("max_lp", 0) or 0), values["lp"])
+            entry["max_peak"] = max(int(entry.get("max_peak", 0) or 0), int(values["peak"]))
 
         try:
             store.update(mutate)
             entry = data.setdefault("shop", {}).setdefault(key, {})
             entry["earned"] = sorted(known | done)
             entry["max_lp"] = max(int(entry.get("max_lp", 0) or 0), values["lp"])
+            entry["max_peak"] = max(int(entry.get("max_peak", 0) or 0), int(values["peak"]))
 
             for aid in sorted(new):
                 st.toast(f"🎖 업적 달성: {skins.ACHIEVEMENTS[aid][0]}")
