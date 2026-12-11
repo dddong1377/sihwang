@@ -1,6 +1,6 @@
 """대결 종목 정보 카드: 마우스를 올리면 뜨는 작은 창에 들어갈 데이터와 HTML.
 
-보여 주는 것: 시가총액 · 어제 등락률 · 최근 일주일 등락률 · 최근 공시 · 최근 뉴스 · 토스증권 바로가기
+보여 주는 것: 시가총액 · 어제 등락률 · 최근 일주일 등락률 · 변동성 · 토스증권 바로가기  (공시·뉴스는 이 창에서 뺐어요)
 
 - 가져오기(fetch_info)는 스트림릿 없이 동작하는 순수 파이썬입니다. 캐시는 arena.py 에서 겁니다.
 - 항목마다 따로 가져오고, 실패한 항목은 조용히 빼고 보여 줍니다. (하나 막혀도 카드는 뜸)
@@ -310,17 +310,10 @@ def fetch_info(symbol, name, today):
     except Exception:
         pass
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        cap_job = pool.submit(_market_cap, symbol, last)
-        disc_job = pool.submit(fetch_disclosures, symbol)
-        news_job = pool.submit(fetch_news, symbol)
-
-        for key, job in (("cap", cap_job), ("disclosures", disc_job), ("news", news_job)):
-            try:
-                value = job.result(timeout=20)
-                info[key] = value[0] if key == "cap" else value
-            except Exception:
-                pass
+    try:   # 공시·뉴스는 가져오지 않아요 (info["disclosures"]·["news"] 는 빈 목록 그대로)
+        info["cap"] = _market_cap(symbol, last)[0]
+    except Exception:
+        pass
 
     return info
 
@@ -414,7 +407,5 @@ def popup(info, side):
         f'<div class="pg pg2"><div><span>변동성(연, 최근 {info.get("risk_days", 0)}일)</span><b>{_plain(info.get("vol"), "%")}</b></div>'
         f'<div><span>최대 낙폭</span><b>{_plain(info.get("mdd"), "%")}</b></div>'
         f'<div><span>평소 하루 등락폭(1σ)</span><b>{_daily_band(info.get("vol"))}</b></div></div>'
-        f'<div class="ph">최근 공시</div>{_list(info["disclosures"], "최근 공시가 없어요")}'
-        f'<div class="ph">최근 뉴스</div>{_list(info["news"], "불러온 뉴스가 없어요")}'
         f'<a class="go" href="{html.escape(info["url"], quote=True)}" target="_blank" rel="noopener noreferrer">토스증권에서 보기 ↗</a></div>'
     )
