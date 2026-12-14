@@ -49,8 +49,9 @@ function wrap(text, width, px, b) {            // 글자·단어 단위 줄바�
   if (line.trim()) out.push(line.trimEnd());
   return out.length ? out : [''];
 }
+const FULL_TEXT = true;                          // true: 지면 이미지는 줄 수 제한 없이 내용을 전부 보여 줍니다 (카카오톡 요약은 따로 만들어집니다). false: 예전처럼 max줄에서 …로 자름
 function clamp(lines, max, width, px, b) {       // max줄을 넘으면 마지막 줄을 …로
-  if (lines.length <= max) return lines;
+  if (FULL_TEXT || lines.length <= max) return lines;
   const keep = lines.slice(0, max); let last = keep[max - 1];
   while (last.length > 1 && tw(last + '…', px, b) > width) last = last.slice(0, -1);
   keep[max - 1] = last.trimEnd() + '…'; return keep;
@@ -111,7 +112,11 @@ function sectionHead(title, color) {
 function issuePiece(it, w, big) {
   const px = big ? 28 : 23, lh = Math.round(px * 1.28), bw = 40;
   const tl = clamp(wrap(it.title, w - bw - 14, px, 2), 4, w - bw - 14, px, 2);
-  const items = it.items.map(i => ({label: i.label, lines: clamp(wrap(i.text, w - bw - 14, 17, 0), i.label === '내용' ? (big ? 6 : 5) : 2, w - bw - 14, 17, 0)}));
+  const items = it.items.map(i => {
+    if (i.label === '내용') return {label: i.label, lines: clamp(wrap(i.text, w - bw - 14, 17, 0), big ? 6 : 5, w - bw - 14, 17, 0)};
+    const lw = tw(i.label || '•', 15, 2) + 16, rw = w - bw - 14 - lw - 10;   // 라벨 칩 옆 폭에 맞춰 줄바꿈 (높이 계산과 그리기가 같은 줄 수를 쓰게)
+    return {label: i.label, lw, lines: clamp(wrap(i.text, rw, 17, 1), 2, rw, 17, 1)};
+  });
   let h = tl.length * lh + 8;
   items.forEach(i => { h += i.lines.length * 26 + 8; });
   h += 18;
@@ -126,11 +131,10 @@ function issuePiece(it, w, big) {
     items.forEach(i => {
       if (i.label === '내용') { para(ctx, i.lines, tx, yy, 17, 26, 0, '#2B2620'); }
       else {
-        const lab = i.label || '•'; const lw = tw(lab, 15, 2) + 16;
+        const lab = i.label || '•'; const lw = i.lw;
         ctx.fillStyle = SOFT; rrect(ctx, tx, yy + 3, lw, 22, 4); ctx.fill();
         text(ctx, lab, tx + lw / 2, yy + 14, 15, 2, ACC, 'center');
-        const rest = clamp(wrap(i.lines.join(' '), w - bw - 14 - lw - 10, 17, 1), 2, w - bw - 14 - lw - 10, 17, 1);
-        rest.forEach((l, k) => text(ctx, l, tx + lw + 10, yy + k * 26 + 14, 17, 1, INK));
+        i.lines.forEach((l, k) => text(ctx, l, tx + lw + 10, yy + k * 26 + 14, 17, 1, INK));
       }
       yy += i.lines.length * 26 + 8;
     });
