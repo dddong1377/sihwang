@@ -176,7 +176,13 @@ def _feed_html(data, now):
 
 
 def render(data, nick):
-    view = st.radio("홈 화면", ["🏠 대시보드", "📖 가이드", "🔒 개인정보 처리방침"], horizontal=True, key="home_view", label_visibility="collapsed")
+    view = st.radio("홈 화면", ["🏠 대시보드", "🎮 연습실", "📖 가이드", "🔒 개인정보 처리방침"], horizontal=True, key="home_view", label_visibility="collapsed")
+
+    if view.startswith("🎮"):
+        import arena_play
+
+        arena_play.render(data, nick)
+        return
 
     if view != "🏠 대시보드":
         guide.render("privacy" if "개인정보" in view else "guide")
