@@ -1956,15 +1956,6 @@ def main():
     now = now_kst()
     day = logic.active_round_date(now)
 
-    try:   # 밝은 화면(토스 느낌): 켜져 있으면 이 페이지의 CSS·HTML 색을 밝게 바꿔서 그려요
-        import arena_light
-
-        _l1, _l2 = st.columns([6, 1], vertical_alignment="center")
-        _l2.toggle("밝게", value=True, key="arena_light")
-        arena_light.install()
-    except Exception:
-        arena_light = None
-
     md(ui.css_only())
 
     # 8시 전에는 대진을 만들지도 공개하지도 않습니다. (관리자 테스트 모드는 예외)
@@ -2122,12 +2113,6 @@ def main():
         render_admin(data)
 
     st.caption(DISCLAIMER)
-
-    if arena_light:
-        try:
-            arena_light.finish()
-        except Exception:
-            pass
 
 
 main()
