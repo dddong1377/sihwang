@@ -7,7 +7,9 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from autorun import render_auto_sidebar
-from device import inject_css
+from device import inject_css, is_mobile
+
+_MOBILE = is_mobile()   # 휴대폰이면 '홈 카드 화면 + 아래 이동 바'(mobile_shell.py)로 보여 줍니다
 
 # 사이드바 메뉴: 이름·글자 크기를 여기서 정합니다.
 main_pages = [
@@ -16,7 +18,7 @@ main_pages = [
         title="장전 시황",
         icon="🌅",
         url_path="premarket",
-        default=True,
+        default=not _MOBILE,
     ),
     st.Page(
         "afternoon.py",
@@ -124,7 +126,16 @@ inject_css()
 # 왼쪽 메뉴의 '자동 실행' 스위치 (로그인 후에만 표시)
 render_auto_sidebar()
 
-navigation = st.navigation({"": main_pages, "테스트 진행 중": test_pages})
+if _MOBILE:
+    try:
+        import mobile_shell
+
+        navigation = mobile_shell.navigate(main_pages, test_pages)
+    except Exception:
+        navigation = st.navigation({"": main_pages, "테스트 진행 중": test_pages})
+else:
+    navigation = st.navigation({"": main_pages, "테스트 진행 중": test_pages})
+
 navigation.run()
 
 # 장전·오후·주간 시황 페이지 맨 아래에 '퀀트 신호' 패널 (스위치를 켜야만 계산). 실패해도 페이지에는 영향 없음

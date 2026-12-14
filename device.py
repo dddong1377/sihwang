@@ -20,6 +20,22 @@ def user_agent():
 
 
 def is_mobile():
+    """접속 정보로 판단하되, 주소에 ?mobile=1 (또는 0)을 붙이면 그 값을 따릅니다. 한 번 정하면 그 접속 동안 유지됩니다."""
+    try:
+        flag = str(st.query_params.get("mobile", "") or "").lower()
+
+        if flag in ("1", "true"):
+            st.session_state["_force_mobile"] = True
+        elif flag in ("0", "false"):
+            st.session_state["_force_mobile"] = False
+
+        forced = st.session_state.get("_force_mobile")
+
+        if forced is not None:
+            return bool(forced)
+    except Exception:
+        pass
+
     return bool(_MOBILE_UA.search(user_agent()))
 
 
