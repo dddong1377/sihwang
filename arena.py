@@ -2069,7 +2069,7 @@ def main():
 
     if on_phone:   # 아래쪽 탭바 (엄지로 닿는 곳)
         with st.container(key=mobile.NAV_KEY):
-            tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(tab_names(*mobile.TAB_LABELS))
+            tab_home, tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(tab_names(*mobile.TAB_LABELS))
 
         try:
             import streamlit.components.v1 as components
@@ -2078,9 +2078,17 @@ def main():
         except Exception:
             pass
     else:
-        tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(
-            tab_names("🎯 오늘의 대결", "📋 결과·내 기록", "📊 내 통계", "🏆 랭킹", "🛒 상점", "🔧 관리자")
+        tab_home, tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(
+            tab_names("🏠 홈", "🎯 오늘의 대결", "📋 결과·내 기록", "📊 내 통계", "🏆 랭킹", "🛒 상점", "🔧 관리자")
         )
+
+    with tab_home:
+        try:
+            import arena_home
+
+            arena_home.render(data, nick)
+        except Exception as error:
+            st.warning(f"홈 화면을 불러오지 못했어요: {str(error)[:150]}")
 
     with tab_play:
         render_play(data, nick, day, round_error)
