@@ -435,6 +435,18 @@ def tab_names(*names):
     return [f":orange[**{name}**]" for name in names]
 
 
+def lazy_tabs(labels):
+    """선택한 탭의 내용만 실행합니다(탭 7개를 매번 전부 그리면 느려요). 이 기능이 없는 옛 버전이면 예전처럼 전부 그립니다."""
+    try:
+        return st.tabs(labels, key="arena_main_tabs", on_change="rerun")
+    except TypeError:
+        return st.tabs(labels)
+
+
+def is_open(tab):
+    return getattr(tab, "open", None) is not False
+
+
 def md(html_text):
     st.markdown(html_text, unsafe_allow_html=True)
 
@@ -2069,7 +2081,7 @@ def main():
 
     if on_phone:   # 아래쪽 탭바 (엄지로 닿는 곳)
         with st.container(key=mobile.NAV_KEY):
-            tab_home, tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(tab_names(*mobile.TAB_LABELS))
+            tab_home, tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = lazy_tabs(tab_names(*mobile.TAB_LABELS))
 
         try:
             import streamlit.components.v1 as components
@@ -2078,39 +2090,46 @@ def main():
         except Exception:
             pass
     else:
-        tab_home, tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = st.tabs(
+        tab_home, tab_play, tab_result, tab_stats, tab_rank, tab_shop, tab_admin = lazy_tabs(
             tab_names("🏠 홈", "🎯 오늘의 대결", "📋 결과·내 기록", "📊 내 통계", "🏆 랭킹", "🛒 상점", "🔧 관리자")
         )
 
-    with tab_home:
-        try:
-            import arena_home
+    if is_open(tab_home):
+        with tab_home:
+            try:
+                import arena_home
 
-            arena_home.render(data, nick)
-        except Exception as error:
-            st.warning(f"홈 화면을 불러오지 못했어요: {str(error)[:150]}")
+                arena_home.render(data, nick)
+            except Exception as error:
+                st.warning(f"홈 화면을 불러오지 못했어요: {str(error)[:150]}")
 
-    with tab_play:
-        render_play(data, nick, day, round_error)
+    if is_open(tab_play):
+        with tab_play:
+            render_play(data, nick, day, round_error)
 
-        if prev_day:
-            md(ui.frag(ui.section(f"{day_text(prev_day)} 대결 결과", "📋")))
-            render_play(data, nick, prev_day, "")
+            if prev_day:
+                md(ui.frag(ui.section(f"{day_text(prev_day)} 대결 결과", "📋")))
+                render_play(data, nick, prev_day, "")
 
-    with tab_result:
-        render_results(data, nick)
+    if is_open(tab_result):
+        with tab_result:
+            render_results(data, nick)
 
-    with tab_stats:
-        render_mystats(data, nick)
+    if is_open(tab_stats):
+        with tab_stats:
+            render_mystats(data, nick)
 
-    with tab_rank:
-        render_ranking(data, nick)
+    if is_open(tab_rank):
+        with tab_rank:
+            render_ranking(data, nick)
 
-    with tab_shop:
-        shop.render_shop(data, nick, now.date())
+    if is_open(tab_shop):
+        with tab_shop:
+            shop.render_shop(data, nick, now.date())
 
-    with tab_admin:
-        render_admin(data)
+    if is_open(tab_admin):
+        with tab_admin:
+            render_admin(data)
 
     st.caption(DISCLAIMER)
 
