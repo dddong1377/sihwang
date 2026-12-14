@@ -176,26 +176,7 @@ def _feed_html(data, now):
 
 
 def render(data, nick):
-    try:
-        import arena_a11y
-
-        st.markdown(arena_a11y.CSS, unsafe_allow_html=True)
-    except Exception:
-        pass
-
-    view = st.radio("홈 화면", ["🏠 대시보드", "📰 지면", "📚 용어 사전", "🧮 계산기", "🃏 포커", "📖 가이드", "🔒 개인정보 처리방침"], horizontal=True, key="home_view", label_visibility="collapsed")
-
-    if view.startswith("📰"):
-        import arena_paper
-
-        arena_paper.render(data, nick)
-        return
-
-    if view.startswith(("📚", "🧮")):
-        import arena_tools
-
-        arena_tools.render_glossary() if view.startswith("📚") else arena_tools.render_calc()
-        return
+    view = st.radio("홈 화면", ["🏠 대시보드", "🃏 포커", "📖 가이드", "🔒 개인정보 처리방침"], horizontal=True, key="home_view", label_visibility="collapsed")
 
     if view.startswith("🃏"):
         import arena_play

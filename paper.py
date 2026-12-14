@@ -142,6 +142,12 @@ if pasted.strip():
 if not markdown.strip():
     st.stop()
 
+with st.expander("➕ 지면에 추가할 내용 (코인 지표 · 최근 3개월 차트)", expanded=False):
+    st.caption("체크한 내용은 지면 아래에 붙습니다. 시황글 원문은 바뀌지 않고, 아래 PNG 이미지에는 들어가지 않습니다.")
+    ex_a, ex_b = st.columns(2)
+    want_coin = ex_a.checkbox("코인 지표 줄 (공포·탐욕 · BTC 도미넌스 · BTC 펀딩비)", key="paper_x_coin")
+    want_chart = ex_b.checkbox("최근 3개월 차트 (코스피 · S&P 500 · 비트코인)", key="paper_x_chart")
+
 try:
     model = build_model(markdown)
 
@@ -149,6 +155,14 @@ try:
     number = issue_number(model, all_pre_days)
 
     document = build_paper_document(model, number)
+
+    if want_coin or want_chart:
+        try:
+            import paper_extra
+
+            document = paper_extra.inject(document, paper_extra.extra_html({"coin": want_coin, "chart": want_chart}))
+        except Exception as extra_error:
+            st.warning(f"추가 내용을 붙이지 못했어요: {type(extra_error).__name__}")
 except Exception as exc:
     st.error(f"지면을 만들지 못했습니다: {type(exc).__name__}: {exc}")
     st.code(traceback.format_exc(), language="text")
