@@ -68,7 +68,13 @@ def render(data=None, nick=None):
         except Exception:
             bal = None
 
-    val = _POKER(key="poker", default=None, fb=fb, nick=nick or "", nk=nk, bal=bal, buy=20000, ack=state.get("pk_ack"))
+    try:
+        import arena_store as _store
+        prizes = [str(x).strip() for x in ((data or {}).get("prizes") or {}).get("list") or list(_store.DEFAULT_PRIZES) if str(x).strip()]
+    except Exception:
+        prizes = []
+
+    val = _POKER(key="poker", default=None, fb=fb, nick=nick or "", nk=nk, bal=bal, buy=20000, pz=prizes, ack=state.get("pk_ack"))
 
     if isinstance(val, dict) and val.get("id") and nick and fb:
         seen = state.setdefault("pk_seen", [])
