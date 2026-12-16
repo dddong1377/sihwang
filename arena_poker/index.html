@@ -287,7 +287,8 @@ o+='<div class="abs board" style="'+pos(500,392)+'">'+[0,1,2,3,4].map(k=>G.board
 for(let i=1;i<6;i++){const p=G.P[i],show=(res&&res.show&&!p.fold&&!p.out)||p.shown,turn=G.to===i&&!res,win=res&&res.winners.some(w=>w.id===i);
 const sbI=G.sbI,tag=(G.dealer===i?'<span class="tag">D</span>':G.sbI===i?'<span class="tag s">SB</span>':G.bbI===i?'<span class="tag b">BB</span>':"");
 if(p.empty){o+='<div class="np out" style="'+pos(NP[i][0],NP[i][1])+'"><b>빈자리</b></div>';continue}
-o+='<div class="np'+(turn?" turn":"")+(p.fold&&!p.out?" fold":"")+(win?" win":"")+(p.out?" out":"")+'" style="'+pos(NP[i][0],NP[i][1])+'">'+tag+'<b>'+names[i]+(HUM[i]?'':'<em>AI</em>')+'</b><div>'+fmt(p.chips)+(p.allin?" · ALL-IN":"")+'</div></div>';
+const wA=ON&&ON.spec?' data-w="'+((i+(ON.wm||0))%6)+'" title="클릭하면 이 플레이어 시점으로 봐요"':'';
+o+='<div class="np'+(turn?" turn":"")+(p.fold&&!p.out?" fold":"")+(win?" win":"")+(p.out?" out":"")+'"'+wA+' style="'+pos(NP[i][0],NP[i][1])+'">'+tag+'<b>'+names[i]+(HUM[i]?'':'<em>AI</em>')+'</b><div>'+fmt(p.chips)+(p.allin?" · ALL-IN":"")+'</div></div>';
 if(p.cards.length&&((!p.fold&&!p.out)||p.shown))o+='<div class="abs hc" style="'+pos(CPOS[i][0],CPOS[i][1])+'">'+cardH(p.cards[0],!show)+cardH(p.cards[1],!show)+'</div>';
 if(show)o+='<div class="abs hn" style="'+pos(CPOS[i][0],CPOS[i][1]+46)+'">'+CAT[catOf(res.scores[i])]+'</div>'}
 for(let i=0;i<6;i++)if(G.P[i].bet)o+='<div class="abs bet" style="'+pos(BPOS[i][0],BPOS[i][1])+'">'+fmt(G.P[i].bet)+'</div>';
@@ -311,7 +312,7 @@ bind(my);setTimeout(fixH,20)}
 function bind(my){const g=id=>document.getElementById(id);
 document.querySelectorAll("[data-md]").forEach(b=>b.onclick=()=>openModal(b.dataset.md));
 const s2=g("snd2");if(s2)s2.onclick=()=>{S.sound=!S.sound;save();s2.textContent=S.sound?"🔊":"🔇"};if(g("lv"))g("lv").onclick=leave;
-if(g("shw"))g("shw").onclick=()=>oShow();if(g("sit"))g("sit").onclick=()=>oSit();if(g("again"))g("again").onclick=()=>{if(ON){oRebuy();return}S.bank-=tbl.buy;save();const p=G.P[0];p.out=false;p.chips=tbl.buy;G.over=false;newHand()};if(g("exit"))g("exit").onclick=leave;
+document.querySelectorAll("[data-w]").forEach(x=>{x.style.cursor="pointer";x.onclick=()=>oWatch(+x.dataset.w)});if(g("shw"))g("shw").onclick=()=>oShow();if(g("sit"))g("sit").onclick=()=>oSit();if(g("again"))g("again").onclick=()=>{if(ON){oRebuy();return}S.bank-=tbl.buy;save();const p=G.P[0];p.out=false;p.chips=tbl.buy;G.over=false;newHand()};if(g("exit"))g("exit").onclick=leave;
 if(g("done"))g("done").onclick=()=>{S.bank+=+g("done").dataset.prize;save();G=null;go("lobby")};if(g("nx"))g("nx").onclick=newHand;
 if(!my)return;const me=G.P[0],L=legal(G,me);g("aF").onclick=()=>doAct("fold");if(g("aK"))g("aK").onclick=()=>doAct("check");if(g("aC"))g("aC").onclick=()=>doAct("call");
 if(!g("rs")&&g("rin"))g("rin").style.display="none";
@@ -425,6 +426,7 @@ function hCommit(){if(!HS||HS.stopped)return;HS.cur=snapOf();const me=HS.seats.f
 ON.priv=(HS.g&&me>=0)?{h:HS.g.hand,cs:HS.g.P[me].cards}:null;cBuild(false);hPub()}
 function hPub(){if(!HS)return;HS.dirty=true;if(HS.busy)return;HS.busy=true;(async()=>{let fails=0;while(HS&&HS.dirty&&!HS.stopped){HS.dirty=false;try{await hPrep();await rq("PUT","rooms/"+HS.code+"/pub",HS.cur);fails=0;if(HS.afterPub){const f=HS.afterPub;HS.afterPub=null;f()}}catch(e){if(/401|403/.test(String(e.message))&&HS.afterPub===undefined&&!HS.cashQ.length){/* 승계당함 등 */}if(++fails>6){ON&&(ON.msg="서버 연결이 불안정해요");break}HS.dirty=true;await sleep(1500)}}if(HS)HS.busy=false})()}
 async function hPrep(){const q=HS.cashQ.splice(0);for(const c of q){try{await rq("PUT","rooms/"+HS.code+"/cash/"+c.uid,c.rec)}catch(e){HS.cashQ.unshift(c);throw e}}
+const g0=HS.g;if(HS.watch&&g0&&g0.hand>=1)for(const u in HS.watch){const w=HS.watch[u],k=g0.hand+":"+w.s;if(w.sent===k||!g0.P[w.s]||!g0.P[w.s].cards.length)continue;await rq("PUT","rooms/"+HS.code+"/priv/"+u,{h:g0.hand,cs:g0.P[w.s].cards,w:w.s});w.sent=k}
 const d=HS.delQ.splice(0);d.forEach(u=>rq("DELETE","rooms/"+HS.code+"/mem/"+u).catch(()=>{}));
 const g=HS.g;if(g&&g.hand!==HS.privHand&&g.hand>=1){HS.privHand=g.hand;await Promise.all(HS.seats.map((s,i)=>(s.human&&s.uid&&s.uid!==ON.uid&&g.P[i].cards.length)?rq("PUT","rooms/"+HS.code+"/priv/"+s.uid,{h:g.hand,cs:g.P[i].cards}):null));
 await Promise.all(HS.seats.map(s=>(s.human&&s.uid)?rq("PUT","rooms/"+HS.code+"/mem/"+s.uid,true).catch(()=>{}):null))}}
@@ -437,6 +439,7 @@ if(i>=0){HS.seats[i].name=uniqName(nm,HS.seats,i);hCommit();return}
 if(HS.joinQ.some(q=>q.uid===uid))return;HS.joinQ.push({uid,n:nm,f,j:String(m.j||""),k:String(m.k||"")});if(atBoundary())hApplyJoins();hCommit();return}
 if(m.t==="leave"){if(i>=0){HS.seats[i].leaving=true;if(atBoundary())hFlush();else if(!HS.g.res&&HS.g.to===i)hPump();hCommit();return}
 const q=HS.joinQ.findIndex(x=>x.uid===uid);if(q>=0){const w=HS.joinQ.splice(q,1)[0];HS.cashQ.push({uid,rec:{a:HS.buy,j:w.j,k:w.k,at:Date.now()}});hCommit()}return}
+if(m.t==="watch"&&i<0){const sI=Math.max(0,Math.min(5,+m.seat||0));HS.watch=HS.watch||{};if(HS.seats[sI]&&HS.seats[sI].human&&(HS.watch[uid]||Object.keys(HS.watch).length<8)){HS.watch[uid]={s:sI,sent:""};hCommit()}return}
 if(i<0)return;const s=HS.seats[i];s.miss=0;
 if(m.t==="act"){if(m.type==="rebuy"){hRebuy(i,String(m.bid||""));return}if(m.type==="show"){hShow(i,m.h);return}hDo(i,m.type,+m.to||0,m.h)}}
 function hShow(i,hand){const g=HS&&HS.g;if(!g||(hand!=null&&hand!==g.hand))return;const p=g.P[i];if(!p||!p.cards.length||p.out)return;if(!(p.fold||g.res))return;g.shown[i]=true;hCommit()}
@@ -444,7 +447,7 @@ function hRebuy(i,bid){if(!bid||HS.ab.includes(bid))return;HS.ab.push(bid);if(HS
 function hApplyJoins(){const g=HS.g;while(HS.joinQ.length){const idx=HS.seats.findIndex((s,i)=>!s.human&&!(g&&g.P[i]&&g.P[i].human));if(HS.nb&&false)break;if(idx<0)break;const j=HS.joinQ.shift();const s=HS.seats[idx];
 if(HS.seats.some((x,i)=>i!==idx&&x.human&&x.face===j.f))j.f=botFace(HS.seats.map(x=>x.face));
 const clash=HS.seats.findIndex((x,i)=>i!==idx&&x.face===j.f&&!x.human&&!x.empty);if(clash>=0){const f=botFace(HS.seats.map(x=>x.face));HS.seats[clash].face=f;HS.seats[clash].name=CHARS[f].n;if(g)g.P[clash].name=CHARS[f].n}
-s.empty=false;s.uid=j.uid;s.human=true;s.face=j.f;s.miss=0;s.leaving=false;s.j=j.j;s.k=j.k;s.name=uniqName(j.n,HS.seats,idx);
+if(HS.watch)delete HS.watch[j.uid];s.empty=false;s.uid=j.uid;s.human=true;s.face=j.f;s.miss=0;s.leaving=false;s.j=j.j;s.k=j.k;s.name=uniqName(j.n,HS.seats,idx);
 HS.delQ=HS.delQ.filter(u=>u!==j.uid);
 if(g){const p=g.P[idx];p.name=s.name;p.human=true;p.chips=HS.buy;p.out=false;p.empty=false;p.rb=0}}}
 // 나가는 사람 정산: 현금 기록(방장만 쓸 수 있음)을 남기고 그 자리는 컴퓨터가 이어받아요
@@ -510,7 +513,7 @@ async function joinRoom(spec){spec=spec===true;readF();const code=(ONF.code||"")
 if(code.length!==6){ONF.err="6글자 코드를 입력해 주세요";drawOnline($("app"));return}
 ONF.busy=true;drawOnline($("app"));let spent=false;
 try{const a=await getTok();const p=await rq("GET","rooms/"+code+"/pub");if(!p||p.st==="closed")throw new Error("none");
-if(spec){ON={code,uid:a.uid,j:"",host:false,spec:true,me:-1,snap:null,recv:Date.now(),tt:TT,msg:"",pending:true,wait:false,seq:Date.now(),lastEv:Date.now(),lastV:-1,priv:null};openStream("rooms/"+code+"/pub",cPub);startClientLoops();ONF.busy=false;view="oroom";draw();return}
+if(spec){ON={code,uid:a.uid,j:"",host:false,spec:true,me:-1,snap:null,recv:Date.now(),tt:TT,msg:"",pending:true,wait:false,seq:Date.now(),lastEv:Date.now(),lastV:-1,priv:null};openStream("rooms/"+code+"/pub",cPub);openStream("rooms/"+code+"/priv/"+a.uid,pv=>{if(ON){ON.priv=pv;if(ON.snap&&view==="table")cBuild(true)}});startClientLoops();ONF.busy=false;view="oroom";draw();return}
 const nick=nickOf();S.nick=nick;save();
 let j=rid(),rejoin=false;try{const m=JSON.parse(sessionStorage.getItem(SKEY)||"null");if(m&&m.code===code){const sm=toArr(p.seats).find(s=>s&&s.u===a.uid&&s.h&&s.j===m.j);if(sm){j=m.j;rejoin=true}}}catch(e){}
 if(!rejoin){if(toArr(p.seats).filter(s=>s&&s.h).length>=6)throw new Error("full");
@@ -542,11 +545,13 @@ function cBuild(privOnly){const p=ON.snap;if(!p)return;const seats=toArr(p.seats
 if(spec&&ON.seated&&!ON.leaving&&!ON.host&&!ON.kicked){ON.kicked=true;ON.seated=false;pyCall({t:"settle"},20000).then(a=>{if(a&&a.msg){toast=a.msg;if(view==="table")render()}})}
 if(!spec){ON.seated=true;ON.kicked=false}
 if(p.st==="lobby"||!p.hand){ON.msg="";if(view==="oroom")draw();return}
-const m=spec?0:ON.me,rv=x=>(x==null||x<0)?-1:(x-m+6)%6;const P=toArr(p.P),sc=(p.res&&p.res.sc)||{};
+let ws=0;if(spec){const hs=toArr(p.seats);const dflt=()=>{let i=hs.findIndex(x=>x&&x.h&&x.u===p.host);if(i<0)i=hs.findIndex(x=>x&&x.h);return i<0?0:i};ws=(ON.watch!=null&&hs[ON.watch]&&hs[ON.watch].h)?ON.watch:dflt();ON.wm=ws;
+const key=ws+":"+p.host;if(ON.spec&&ON.reqW!==key){ON.reqW=key;rq("PUT","rooms/"+ON.code+"/in/"+ON.uid,{t:"watch",seq:++ON.seq,seat:ws}).catch(()=>{ON.reqW=null})}}
+const m=spec?ws:ON.me,rv=x=>(x==null||x<0)?-1:(x-m+6)%6;const P=toArr(p.P),sc=(p.res&&p.res.sc)||{};
 const g={online:true,sb:p.sb,bb:p.bb,hand:p.hand,stage:p.stage,board:toArr(p.board),pot:p.pot||0,cur:p.cur||0,minRaise:p.mr,dealer:rv(p.dealer),sbI:rv(p.sbI),bbI:rv(p.bbI),to:rv(p.to),over:false,msg:toArr(p.msg),P:[],res:null,wait:!!p.wait};
 names=[];faces=[];HUM=[];
 for(let v=0;v<6;v++){const s=(v+m)%6,q=P[s]||{},se=seats[s]||{};let cards=[];
-if(q.cs)cards=toArr(q.cs);else if(s===ON.me&&ON.priv&&ON.priv.h===p.hand)cards=toArr(ON.priv.cs);else if(q.k)cards=[-1,-1];
+if(q.cs)cards=toArr(q.cs);else if(s===(spec?ws:ON.me)&&ON.priv&&ON.priv.h===p.hand&&(spec?ON.priv.w===ws:ON.priv.w==null))cards=toArr(ON.priv.cs);else if(q.k)cards=[-1,-1];
 g.P.push({shown:!!q.cs,id:v,name:se.n||"?",chips:q.c||0,bet:q.b||0,fold:!!q.f,allin:!!q.a,out:!!q.o||!!se.e,empty:!!se.e,cards,human:!!se.h,acted:false});names.push(se.e?"":(se.n||"?"));faces.push(se.f||0);HUM.push(se.h?1:0)}
 if(p.res){const sco={};for(let s=0;s<6;s++)if(sc[s]!=null)sco[rv(s)]=sc[s];g.res={winners:toArr(p.res.w).map(w=>({id:rv(w.id),amt:w.amt,desc:w.d||"",name:names[rv(w.id)]})),show:!!p.res.s,scores:sco}}
 G=g;G.over=!spec&&g.P[0].out;ON.msg=spec?(ON.spec?"구경 중이에요 · 칩은 들어가지 않아요":ON.waitingSeat?"다음 핸드부터 참여해요 (자리를 기다리는 중)":"자리가 없어요 · 나가면 바이인이 계좌로 돌아와요"):(p.wait?"참가자를 기다리는 중…":"");if(!g.P[0].out)ON.rb=false;
@@ -560,6 +565,7 @@ if(ON.host){hDo(ON.me,t,to||0,G.hand);return}
 ON.wait=true;ON.msg="…";const v=ON.lastV;render();
 sendIn({t:"act",type:t,to:to||0,h:G.hand}).catch(()=>{});
 setTimeout(()=>{if(ON&&ON.wait&&ON.lastV===v){ON.wait=false;ON.msg="";render()}},5000)}
+async function oWatch(s){if(!ON||!ON.spec)return;ON.watch=s;ON.reqW=null;if(ON.snap)cBuild(false)}
 async function oShow(){if(!ON||!G||ON.shownH===G.hand)return;ON.shownH=G.hand;if(ON.host){hShow(ON.me,G.hand)}else sendIn({t:"act",type:"show",h:G.hand}).catch(()=>{});render()}
 async function oSit(){if(!ON||!ON.spec||ON.sitting)return;
 if(ACC.bal==null||ACC.bal<ACC.buy){toast="계좌 잔고가 부족해요 ("+fmt(ACC.buy)+"원 필요)";if(view==="table")render();setTimeout(()=>{toast="";if(view==="table")render()},3000);return}
