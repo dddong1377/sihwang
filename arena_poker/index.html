@@ -85,6 +85,10 @@ button:hover:not(:disabled){border-color:var(--pk)}button:disabled{opacity:.4;cu
 .fr input.inp{grid-column:2}
 
 .prz{position:absolute;right:calc(var(--u)*14);top:calc(var(--u)*62);max-width:calc(var(--u)*190);background:linear-gradient(180deg,#3a2a12,#241808);border:1px solid #c9992f;border-radius:calc(var(--u)*8);padding:calc(var(--u)*7) calc(var(--u)*12);text-align:right;box-shadow:0 0 calc(var(--u)*14) rgba(255,211,107,.25)}.prz span{display:block;font-size:calc(var(--u)*9);color:#e8c76a;letter-spacing:.04em}.prz b{display:block;font-size:calc(var(--u)*13);color:#ffe9a6;word-break:keep-all}
+
+.rin{width:calc(var(--u)*150);background:transparent;border:0;border-bottom:1px dashed #7a5aa0;color:#ffd36b;font:800 calc(var(--u)*26)/1.1 inherit;font-family:inherit;text-align:right;padding:0 2px;outline:0}.rin:focus{border-bottom-color:#ffd36b;background:rgba(255,211,107,.08)}
+
+.shw{position:absolute;right:calc(var(--u)*-6);top:calc(var(--u)*-34);background:#2b1d3a;border:1px solid #c9992f;color:#ffe9a6;border-radius:calc(var(--u)*8);padding:calc(var(--u)*6) calc(var(--u)*12);font-size:calc(var(--u)*11);cursor:pointer}.shw.on{border-color:#3d6a55;color:#7dffb0;cursor:default}.mine{position:relative}
 </style></head><body>
 <div id="app"></div>
 <script>
@@ -108,7 +112,7 @@ function bet0(){return 0}
 function live(g){return g.P.filter(p=>!p.fold&&!p.out)}
 function nextIdx(g,i,pred){for(let k=1;k<=g.P.length;k++){const j=(i+k)%g.P.length;if(pred(g.P[j]))return j}return -1}
 function post(g,p,amt){const a=Math.min(amt,p.chips);p.chips-=a;p.bet+=a;p.tot+=a;g.pot+=a;if(p.chips===0)p.allin=true;return a}
-function startHand(g){if(g.online&&g.P.filter(p=>!p.out).length<2){g.wait=true;return}g.wait=false;g.hand++;g.res=null;g.board=[];g.pot=0;g.stage=0;g.cur=0;g.minRaise=g.bb;
+function startHand(g){if(g.online&&g.P.filter(p=>!p.out).length<2){g.wait=true;return}g.wait=false;g.hand++;g.res=null;g.shown={};g.board=[];g.pot=0;g.stage=0;g.cur=0;g.minRaise=g.bb;
 for(const p of g.P){if(p.chips<=0&&!p.out){if(g.tour){p.out=true;g.places.push(p.id)}else if(g.online?p.human:p.id===0){p.out=true}else p.chips=g.buy}p.bet=0;p.tot=0;p.fold=p.out;p.allin=false;p.acted=false;p.cards=[]}
 if(!g.online&&g.P[0].out){g.over=true;g.myPlace=g.tour?g.P.filter(p=>!p.out).length+1:0;return}
 if(!g.online&&g.tour&&g.P.filter(p=>!p.out).length===1){g.over=true;g.champ=true;g.myPlace=1;return}
@@ -229,7 +233,7 @@ if(!opt.noMe)place(0,true);
 if(opt.vig){const v=ctx.createRadialGradient(500,300,260,500,300,720);v.addColorStop(0,"rgba(0,0,0,0)");v.addColorStop(1,"rgba(10,4,16,.55)");ctx.fillStyle=v;ctx.fillRect(0,0,1000,562)}}
 
 // ===== UI =====
-let PRIZES=[];const SEND=(t,x)=>parent.postMessage(Object.assign({isStreamlitMessage:true,type:t},x||{}),"*");
+let PRIZES=[],RV=0,RVK="";const SEND=(t,x)=>parent.postMessage(Object.assign({isStreamlitMessage:true,type:t},x||{}),"*");
 const $=i=>document.getElementById(i);const fmt=n=>Number(n).toLocaleString();
 const STAKES=[[10,20,2000],[50,100,5000],[200,400,20000],[1000,2000,100000]];
 const TOURS=[{n:"SIT & GO · ROOKIE",d:"6명이 시작 칩 1,500으로 겨루는 입문 토너먼트",buy:1000,chips:1500,lv:0,room:0},{n:"SIT & GO · PRO",d:"한 번 지면 끝. 블라인드가 빠르게 오르는 토너먼트",buy:1000,chips:1500,lv:2,room:3}];
@@ -280,25 +284,25 @@ o+='<div class="room"><b>'+tbl.name+'</b><span>'+(tbl.mode==="online"?"Online ·
 if(S.tv&&TVQ)o+='<div class="tvp" id="tvp">'+(TVQ?'▭ BTCUSDT 1m <b>'+TVQ.p+'</b><span class="'+(TVQ.c<0?"dn":"up")+'">'+(TVQ.c>0?"+":"")+TVQ.c.toFixed(2)+'%</span>':"")+'</div>';
 o+='<div class="abs pot" style="'+pos(500,338)+'">POT<b>'+fmt(G.pot)+'</b></div>';
 o+='<div class="abs board" style="'+pos(500,392)+'">'+[0,1,2,3,4].map(k=>G.board[k]!=null?cardH(G.board[k]):'<div class="cd ph"></div>').join("")+'</div>';
-for(let i=1;i<6;i++){const p=G.P[i],show=res&&res.show&&!p.fold&&!p.out,turn=G.to===i&&!res,win=res&&res.winners.some(w=>w.id===i);
+for(let i=1;i<6;i++){const p=G.P[i],show=(res&&res.show&&!p.fold&&!p.out)||p.shown,turn=G.to===i&&!res,win=res&&res.winners.some(w=>w.id===i);
 const sbI=G.sbI,tag=(G.dealer===i?'<span class="tag">D</span>':G.sbI===i?'<span class="tag s">SB</span>':G.bbI===i?'<span class="tag b">BB</span>':"");
 if(p.empty){o+='<div class="np out" style="'+pos(NP[i][0],NP[i][1])+'"><b>빈자리</b></div>';continue}
 o+='<div class="np'+(turn?" turn":"")+(p.fold&&!p.out?" fold":"")+(win?" win":"")+(p.out?" out":"")+'" style="'+pos(NP[i][0],NP[i][1])+'">'+tag+'<b>'+names[i]+(HUM[i]?'':'<em>AI</em>')+'</b><div>'+fmt(p.chips)+(p.allin?" · ALL-IN":"")+'</div></div>';
-if(p.cards.length&&!p.fold&&!p.out)o+='<div class="abs hc" style="'+pos(CPOS[i][0],CPOS[i][1])+'">'+cardH(p.cards[0],!show)+cardH(p.cards[1],!show)+'</div>';
+if(p.cards.length&&((!p.fold&&!p.out)||p.shown))o+='<div class="abs hc" style="'+pos(CPOS[i][0],CPOS[i][1])+'">'+cardH(p.cards[0],!show)+cardH(p.cards[1],!show)+'</div>';
 if(show)o+='<div class="abs hn" style="'+pos(CPOS[i][0],CPOS[i][1]+46)+'">'+CAT[catOf(res.scores[i])]+'</div>'}
 for(let i=0;i<6;i++)if(G.P[i].bet)o+='<div class="abs bet" style="'+pos(BPOS[i][0],BPOS[i][1])+'">'+fmt(G.P[i].bet)+'</div>';
 if(res&&res.show&&!me.fold)o+='<div class="abs hn" style="'+pos(500,452)+'">'+CAT[catOf(res.scores[0])]+'</div>';
 if(toast)o+='<div class="toast">'+toast+'</div>';
 o+='<div class="notice">'+(ON?"온라인 방은 내 계좌와 연결돼요. 입장·리바인은 "+fmt(ACC.buy)+"원이고, 나갈 때 남은 칩이 계좌로 돌아와요.":"칩은 가상 점수이며 현금 가치가 없어요. 방을 나가면 테이블 칩은 보유 칩으로 돌아갑니다.")+'</div>';
 // me + controls
-const meH='<div class="mine"><div class="hole">'+(me.cards.length&&!me.out?cardH(me.cards[0])+cardH(me.cards[1]):"")+'</div><div class="me'+(my?" turn":"")+'"><div class="ring">'+face(faces[0]!=null?faces[0]:S.char,"")+'</div><div><small>'+names[0]+(ON&&ON.pending?'':' <i>(YOU)</i>')+(G.dealer===0?" · D":G.sbI===0?" · SB":G.bbI===0?" · BB":"")+'</small><b>'+fmt(me.chips)+'</b></div></div></div>';
+const meH='<div class="mine"><div class="hole">'+(me.cards.length&&!me.out?cardH(me.cards[0])+cardH(me.cards[1]):"")+'</div><div class="me'+(my?" turn":"")+'"><div class="ring">'+face(faces[0]!=null?faces[0]:S.char,"")+'</div><div><small>'+names[0]+(ON&&ON.pending?'':' <i>(YOU)</i>')+(G.dealer===0?" · D":G.sbI===0?" · SB":G.bbI===0?" · BB":"")+'</small><b>'+fmt(me.chips)+'</b></div></div>'+(canShow(me)?'<button id="shw" class="shw">패 공개</button>':(ON&&ON.shownH===G.hand&&me.cards.length&&!me.out?'<span class="shw on">공개됨</span>':""))+'</div>';
 let ctl="";
 if(ON&&ON.leaving){ctl='<div class="ctl next"><div class="res">'+(ON.leaveMsg||"나가는 중 · 칩을 계좌로 정산하고 있어요…")+'</div></div>'}
 else if(G.over){if(ON){ctl='<div class="ctl next"><div class="res">칩을 모두 잃었어요</div>'+(ON.rb?'<div class="res" style="opacity:.8">리바인 신청됨 · 다음 핸드부터 다시 앉아요</div>':'<button id="again">리바인 ('+fmt(ACC.buy)+'원)</button>')+'<button id="exit" style="margin-top:6px;width:100%">나가기</button></div>';}else if(tbl.mode==="tour"){const pl=G.myPlace,pr=PRIZE[pl]||0;ctl='<div class="ctl next"><div class="res">'+(pl===1?"🏆 우승!":pl+"등으로 탈락")+' · 상금 <b style="color:var(--gd)">'+fmt(pr)+'</b>칩</div><button id="done" data-prize="'+pr+'">로비로</button></div>'}
 else ctl='<div class="ctl next"><div class="res">칩을 모두 잃었어요</div>'+(S.bank>=tbl.buy?'<button id="again">다시 앉기 ('+fmt(tbl.buy)+')</button>':'')+'<button id="exit" style="margin-top:6px;width:100%">나가기</button></div>'}
-else if(res){ctl='<div class="ctl next"><div class="res">'+res.winners.map(w=>names[w.id]+" +"+fmt(w.amt)+(w.desc?" ("+w.desc+")":"")).join("<br>")+'</div>'+(ON?'<div class="res" style="opacity:.7">잠시 뒤 다음 핸드가 시작돼요…</div>':'<button id="nx">다음 핸드 ▶</button>')+'</div>'}
-else if(my){const L=legal(G,me);ctl='<div class="ctl"><div class="rt"><span>'+(G.cur?"RAISE TO":"BET")+'</span><b id="rv">0</b></div>'+(L.canRaise?'<div class="sl"><button id="mn">−</button><input id="rs" type="range" min="'+L.minTo+'" max="'+L.maxTo+'" value="'+L.minTo+'"><button id="pl">+</button></div><div class="qk"><button data-f="0.5">½ POT</button><button data-f="0.75">¾ POT</button><button data-f="1">POT</button><button data-f="max">ALL-IN</button></div>':'')+'<div class="bt3"><button id="aF">FOLD</button>'+(L.check?'<button id="aK">CHECK</button>':'<button id="aC">CALL<small>'+fmt(L.call)+'</small></button>')+(L.canRaise?'<button id="aR" class="rz">'+(G.cur?"RAISE":"BET")+'<small id="rv2"></small></button>':'<button disabled>—</button>')+'</div><div class="tm"><i id="tmb"></i></div></div>'}
-else ctl='<div class="ctl next"><div class="res">'+(ON&&ON.msg?ON.msg:G.to>0?names[G.to]+" 차례…":"")+'</div></div>';
+else if(res){ctl='<div class="ctl next"><div class="res">'+res.winners.map(w=>names[w.id]+" +"+fmt(w.amt)+(w.desc?" ("+w.desc+")":"")).join("<br>")+'</div>'+(ON?'<div class="res" style="opacity:.7">잠시 뒤 다음 핸드가 시작돼요…</div>'+(ON.spec&&!ON.leaving?'<button id="sit" class="pk">앉기 ('+fmt(ACC.buy)+'원)</button>':''):'<button id="nx">다음 핸드 ▶</button>')+'</div>'}
+else if(my){const L=legal(G,me);ctl='<div class="ctl"><div class="rt"><span>'+(G.cur?"RAISE TO":"BET")+'</span><input id="rin" class="rin" inputmode="numeric" autocomplete="off" maxlength="10" aria-label="금액"></div>'+(L.canRaise?'<div class="sl"><button id="mn">−</button><input id="rs" type="range" min="'+L.minTo+'" max="'+L.maxTo+'" value="'+L.minTo+'"><button id="pl">+</button></div><div class="qk"><button data-f="0.5">½ POT</button><button data-f="0.75">¾ POT</button><button data-f="1">POT</button><button data-f="max">ALL-IN</button></div>':'')+'<div class="bt3"><button id="aF">FOLD</button>'+(L.check?'<button id="aK">CHECK</button>':'<button id="aC">CALL<small>'+fmt(L.call)+'</small></button>')+(L.canRaise?'<button id="aR" class="rz">'+(G.cur?"RAISE":"BET")+'<small id="rv2"></small></button>':'<button disabled>—</button>')+'</div><div class="tm"><i id="tmb"></i></div></div>'}
+else ctl='<div class="ctl next"><div class="res">'+(ON&&ON.msg?ON.msg:G.to>0?names[G.to]+" 차례…":"")+'</div>'+(ON&&ON.spec&&!ON.leaving?'<button id="sit" class="pk">앉기 ('+fmt(ACC.buy)+'원)</button>':'')+'</div>';
 const narrow=isNarrow();$("ov").innerHTML=o;
 $("below").innerHTML="";
 if(narrow){$("below").innerHTML='<div style="padding:10px;--u:1px">'+'<div class="mine" style="position:static;margin-bottom:8px">'+meH.replace('<div class="mine">','').replace(/<\/div>$/,'')+'</div>'+ctl.replace('class="ctl','class="ctl nar')+'</div>';$("below").querySelector(".ctl").style.cssText="position:static;width:auto";}
@@ -307,14 +311,21 @@ bind(my);setTimeout(fixH,20)}
 function bind(my){const g=id=>document.getElementById(id);
 document.querySelectorAll("[data-md]").forEach(b=>b.onclick=()=>openModal(b.dataset.md));
 const s2=g("snd2");if(s2)s2.onclick=()=>{S.sound=!S.sound;save();s2.textContent=S.sound?"🔊":"🔇"};if(g("lv"))g("lv").onclick=leave;
-if(g("again"))g("again").onclick=()=>{if(ON){oRebuy();return}S.bank-=tbl.buy;save();const p=G.P[0];p.out=false;p.chips=tbl.buy;G.over=false;newHand()};if(g("exit"))g("exit").onclick=leave;
+if(g("shw"))g("shw").onclick=()=>oShow();if(g("sit"))g("sit").onclick=()=>oSit();if(g("again"))g("again").onclick=()=>{if(ON){oRebuy();return}S.bank-=tbl.buy;save();const p=G.P[0];p.out=false;p.chips=tbl.buy;G.over=false;newHand()};if(g("exit"))g("exit").onclick=leave;
 if(g("done"))g("done").onclick=()=>{S.bank+=+g("done").dataset.prize;save();G=null;go("lobby")};if(g("nx"))g("nx").onclick=newHand;
 if(!my)return;const me=G.P[0],L=legal(G,me);g("aF").onclick=()=>doAct("fold");if(g("aK"))g("aK").onclick=()=>doAct("check");if(g("aC"))g("aC").onclick=()=>doAct("call");
-if(g("rs")){const s=g("rs"),upd=()=>{g("rv").textContent=fmt(+s.value);if(g("rv2"))g("rv2").textContent=fmt(+s.value)};upd();s.oninput=upd;g("aR").onclick=()=>doAct("raise",+s.value);
-g("mn").onclick=()=>{s.value=Math.max(L.minTo,+s.value-G.bb);upd()};g("pl").onclick=()=>{s.value=Math.min(L.maxTo,+s.value+G.bb);upd()};
+if(!g("rs")&&g("rin"))g("rin").style.display="none";
+if(g("rs")){const s=g("rs"),inp=g("rin"),cl=v=>Math.max(L.minTo,Math.min(L.maxTo,Math.round(+v||0))),key=G.hand+":"+G.stage+":"+G.cur;if(RVK!==key){RVK=key;RV=L.minTo}
+const upd=(fromInput)=>{const v=cl(RV);s.value=v;if(!fromInput||document.activeElement!==inp)inp.value=fmt(v);if(g("rv2"))g("rv2").textContent=fmt(v)};upd();
+s.oninput=()=>{RV=+s.value;upd()};
+inp.onfocus=()=>{inp.select()};inp.onmouseup=e=>e.preventDefault();inp.oninput=()=>{const d=inp.value.replace(/[^0-9]/g,"");inp.value=d;RV=+d||0;s.value=cl(RV);if(g("rv2"))g("rv2").textContent=fmt(cl(RV))};
+inp.onblur=()=>{RV=cl(RV);upd()};inp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();RV=cl(RV);upd();doAct("raise",RV)}};
+g("aR").onclick=()=>{RV=cl(RV);doAct("raise",RV)};
+g("mn").onclick=()=>{RV=cl(Math.max(L.minTo,cl(RV)-G.bb));upd()};g("pl").onclick=()=>{RV=cl(cl(RV)+G.bb);upd()};
 document.querySelectorAll(".qk button").forEach(b=>b.onclick=()=>setSize(b.dataset.f))}
 startTimer()}
-function setSize(f){const s=$("rs");if(!s)return;const me=G.P[0],L=legal(G,me);const v=f==="max"?L.maxTo:Math.round(G.cur+(G.pot+toCall(G,me))*+f);s.value=Math.max(L.minTo,Math.min(L.maxTo,v));s.oninput()}
+function canShow(me){return !!(ON&&!ON.leaving&&!ON.pending&&G&&me.cards.length&&me.cards[0]>=0&&!me.out&&(me.fold||G.res)&&ON.shownH!==G.hand)}
+function setSize(f){const s=$("rs");if(!s)return;const me=G.P[0],L=legal(G,me);const v=f==="max"?L.maxTo:Math.round(G.cur+(G.pot+toCall(G,me))*+f);RV=Math.max(L.minTo,Math.min(L.maxTo,v));s.value=RV;s.oninput()}
 function startTimer(){clearInterval(tmr);tleft=100;const total=ON?ON.tt:22000,t0=ON?ON.recv-(ON.tt-ON.snap.tms):Date.now();tmr=setInterval(()=>{const f=1-(Date.now()-t0)/total,b=$("tmb");if(b)b.style.width=Math.max(0,f*100)+"%";if(f<=0){clearInterval(tmr);if(!ON&&G&&G.to===0&&!G.res){const L=legal(G,G.P[0]);toast="Time ran out — auto-"+(L.check?"checked":"folded");doAct(L.check?"check":"fold");setTimeout(()=>{toast="";render()},2200)}}},200)}
 function openModal(t){modal=t;const sc=$("scene");let h="";
 if(t==="pl")h='<h3>At the table</h3><div class="pl">'+faces.map((f,i)=>'<div><img src="'+sprite(f)+'"><span><b>'+names[i]+'</b>'+(i===0?"YOU":G.P[i].empty?"빈자리":HUM[i]?"PLAYER":"AI")+(G.P[i].out?" · 탈락":"")+'</span></div>').join("")+'</div>';
@@ -325,7 +336,7 @@ function doAct(t,to){if(ON){clearInterval(tmr);oAct(t,to);return}clearInterval(t
 function settle(){render();if(G.res){const w=G.res.winners.find(x=>x.id===0);S.hands++;if(w&&w.amt>0){S.wins++;beep(880,.25,"triangle")}HIST.push({n:G.hand,t:G.msg.slice(-1)[0]||""});save();return}
 if(G.to>0){clearTimeout(timer);timer=setTimeout(()=>{if(!G||G.res||G.to<=0)return;const d=bot(G);beep(d.type==="raise"?660:400,.06);act(G,d.type,d.to);settle()},700)}}
 function newHand(){clearTimeout(timer);clearInterval(tmr);startHand(G);beep(300,.1);if(G.over){render();return}settle()}
-addEventListener("keydown",e=>{if(view!=="table"||!G||G.to!==0||G.res||(ON&&(ON.pending||ON.wait)))return;const k=e.key.toLowerCase(),L=legal(G,G.P[0]);
+addEventListener("keydown",e=>{if(e.target&&e.target.tagName==="INPUT")return;if(view!=="table"||!G||G.to!==0||G.res||(ON&&(ON.pending||ON.wait)))return;const k=e.key.toLowerCase(),L=legal(G,G.P[0]);
 if(k==="f")doAct("fold");else if(k==="c"||k===" "){e.preventDefault();doAct(L.check?"check":"call")}else if(k==="r"&&$("rs"))doAct("raise",+$("rs").value);else if("1234".includes(k)&&k){setSize(["0.5","0.75","1","max"][+k-1])}});
 function tvPoll(){const run=async()=>{if(view!=="table"||!S.tv)return;try{const c=new AbortController();setTimeout(()=>c.abort(),4000);const r=await fetch("https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT",{signal:c.signal});const j=await r.json();TVQ={p:Number(j.lastPrice).toLocaleString("en-US",{maximumFractionDigits:1}),c:+j.priceChangePercent}}catch(e){try{const r=await fetch("https://api.upbit.com/v1/ticker?markets=KRW-BTC");const j=(await r.json())[0];TVQ={p:Math.round(j.trade_price).toLocaleString()+"원",c:j.signed_change_rate*100}}catch(e2){TVQ=null}}
 if(!$("tvp")&&TVQ&&view==="table"){render()}const el=$("tvp");if(el)el.innerHTML=TVQ?'▭ BTC 1m <b>'+TVQ.p+'</b><span class="'+(TVQ.c<0?"dn":"up")+'">'+(TVQ.c>0?"+":"")+TVQ.c.toFixed(2)+'%</span>':"";if(view==="table"&&S.tv)setTimeout(run,8000)};run()}
@@ -406,7 +417,7 @@ function snapOf(){const g=HS.g,o={host:ON.uid,name:HS.name,code:HS.code,ri:HS.ri
 nb:HS.nb?1:0,pz:HS.pz||"",seats:HS.seats.map(s=>({e:s.empty?1:0,u:s.uid||"",n:s.name,f:s.face,h:s.human?1:0,j:s.j||"",k:s.k||"",x:s.leaving?1:0})),
 wq:HS.joinQ.map(q=>({u:q.uid,n:q.n,f:q.f,j:q.j,k:q.k})),ab:HS.ab.slice(-40)};
 if(g&&g.hand>0){Object.assign(o,{hand:g.hand,stage:g.stage,board:g.board,pot:g.pot,cur:g.cur,mr:g.minRaise,dealer:g.dealer,sbI:g.sbI,bbI:g.bbI,to:g.res?-1:g.to,tms:HS.dl?Math.max(0,HS.dl-Date.now()):0,
-P:g.P.map(p=>({c:p.chips,b:p.bet,t:p.tot,f:p.fold?1:0,a:p.allin?1:0,o:p.out?1:0,k:p.cards.length,cs:(g.res&&g.res.show&&!p.fold&&!p.out)?p.cards:0})),
+P:g.P.map(p=>({c:p.chips,b:p.bet,t:p.tot,f:p.fold?1:0,a:p.allin?1:0,o:p.out?1:0,k:p.cards.length,cs:((g.res&&g.res.show&&!p.fold&&!p.out)||(g.shown&&g.shown[g.P.indexOf(p)]&&p.cards.length))?p.cards:0})),
 res:g.res?{w:g.res.winners.map(w=>({id:w.id,amt:w.amt,d:w.desc||""})),s:g.res.show?1:0,sc:g.res.scores||0}:0,msg:g.msg.slice(-4),wait:g.wait?1:0})}
 return o}
 // 화면 갱신 + 서버로 내보내기 (현금 기록 → 방 상태 순서로)
@@ -427,7 +438,8 @@ if(HS.joinQ.some(q=>q.uid===uid))return;HS.joinQ.push({uid,n:nm,f,j:String(m.j||
 if(m.t==="leave"){if(i>=0){HS.seats[i].leaving=true;if(atBoundary())hFlush();else if(!HS.g.res&&HS.g.to===i)hPump();hCommit();return}
 const q=HS.joinQ.findIndex(x=>x.uid===uid);if(q>=0){const w=HS.joinQ.splice(q,1)[0];HS.cashQ.push({uid,rec:{a:HS.buy,j:w.j,k:w.k,at:Date.now()}});hCommit()}return}
 if(i<0)return;const s=HS.seats[i];s.miss=0;
-if(m.t==="act"){if(m.type==="rebuy"){hRebuy(i,String(m.bid||""));return}hDo(i,m.type,+m.to||0,m.h)}}
+if(m.t==="act"){if(m.type==="rebuy"){hRebuy(i,String(m.bid||""));return}if(m.type==="show"){hShow(i,m.h);return}hDo(i,m.type,+m.to||0,m.h)}}
+function hShow(i,hand){const g=HS&&HS.g;if(!g||(hand!=null&&hand!==g.hand))return;const p=g.P[i];if(!p||!p.cards.length||p.out)return;if(!(p.fold||g.res))return;g.shown[i]=true;hCommit()}
 function hRebuy(i,bid){if(!bid||HS.ab.includes(bid))return;HS.ab.push(bid);if(HS.g){HS.g.P[i].rb=(HS.g.P[i].rb||0)+1;if(HS.g.wait||HS.g.res)hCommit();if(HS.g.wait)hPump()}}
 function hApplyJoins(){const g=HS.g;while(HS.joinQ.length){const idx=HS.seats.findIndex((s,i)=>!s.human&&!(g&&g.P[i]&&g.P[i].human));if(HS.nb&&false)break;if(idx<0)break;const j=HS.joinQ.shift();const s=HS.seats[idx];
 if(HS.seats.some((x,i)=>i!==idx&&x.human&&x.face===j.f))j.f=botFace(HS.seats.map(x=>x.face));
@@ -494,10 +506,11 @@ if(HS.g){HS.nt=setTimeout(()=>{if(HS&&!HS.stopped){const g=HS.g;hApplyJoins();hF
 }catch(e){HS=null;ON.host=false;ON.staleSince=Date.now()+8000}finally{ON.taking=false}}
 function demote(p){if(!ON||!ON.host)return;hostStop();HS=null;ON.host=false;ON.snap=p;ON.lastV=-1;ON.priv=null;ON.lastEv=Date.now();ONF.note="";cPub(p)}
 // ===================== client =====================
-async function joinRoom(){readF();const code=(ONF.code||"").toUpperCase().replace(/[^A-Z]/g,"");ONF.err="";ONF.note="";
+async function joinRoom(spec){spec=spec===true;readF();const code=(ONF.code||"").toUpperCase().replace(/[^A-Z]/g,"");ONF.err="";ONF.note="";
 if(code.length!==6){ONF.err="6글자 코드를 입력해 주세요";drawOnline($("app"));return}
 ONF.busy=true;drawOnline($("app"));let spent=false;
 try{const a=await getTok();const p=await rq("GET","rooms/"+code+"/pub");if(!p||p.st==="closed")throw new Error("none");
+if(spec){ON={code,uid:a.uid,j:"",host:false,spec:true,me:-1,snap:null,recv:Date.now(),tt:TT,msg:"",pending:true,wait:false,seq:Date.now(),lastEv:Date.now(),lastV:-1,priv:null};openStream("rooms/"+code+"/pub",cPub);startClientLoops();ONF.busy=false;view="oroom";draw();return}
 const nick=nickOf();S.nick=nick;save();
 let j=rid(),rejoin=false;try{const m=JSON.parse(sessionStorage.getItem(SKEY)||"null");if(m&&m.code===code){const sm=toArr(p.seats).find(s=>s&&s.u===a.uid&&s.h&&s.j===m.j);if(sm){j=m.j;rejoin=true}}}catch(e){}
 if(!rejoin){if(toArr(p.seats).filter(s=>s&&s.h).length>=6)throw new Error("full");
@@ -534,9 +547,9 @@ const g={online:true,sb:p.sb,bb:p.bb,hand:p.hand,stage:p.stage,board:toArr(p.boa
 names=[];faces=[];HUM=[];
 for(let v=0;v<6;v++){const s=(v+m)%6,q=P[s]||{},se=seats[s]||{};let cards=[];
 if(q.cs)cards=toArr(q.cs);else if(s===ON.me&&ON.priv&&ON.priv.h===p.hand)cards=toArr(ON.priv.cs);else if(q.k)cards=[-1,-1];
-g.P.push({id:v,name:se.n||"?",chips:q.c||0,bet:q.b||0,fold:!!q.f,allin:!!q.a,out:!!q.o||!!se.e,empty:!!se.e,cards,human:!!se.h,acted:false});names.push(se.e?"":(se.n||"?"));faces.push(se.f||0);HUM.push(se.h?1:0)}
+g.P.push({shown:!!q.cs,id:v,name:se.n||"?",chips:q.c||0,bet:q.b||0,fold:!!q.f,allin:!!q.a,out:!!q.o||!!se.e,empty:!!se.e,cards,human:!!se.h,acted:false});names.push(se.e?"":(se.n||"?"));faces.push(se.f||0);HUM.push(se.h?1:0)}
 if(p.res){const sco={};for(let s=0;s<6;s++)if(sc[s]!=null)sco[rv(s)]=sc[s];g.res={winners:toArr(p.res.w).map(w=>({id:rv(w.id),amt:w.amt,desc:w.d||"",name:names[rv(w.id)]})),show:!!p.res.s,scores:sco}}
-G=g;G.over=!spec&&g.P[0].out;ON.msg=spec?(ON.waitingSeat?"다음 핸드부터 참여해요 (자리를 기다리는 중)":"자리가 없어요 · 나가면 바이인이 계좌로 돌아와요"):(p.wait?"참가자를 기다리는 중…":"");if(!g.P[0].out)ON.rb=false;
+G=g;G.over=!spec&&g.P[0].out;ON.msg=spec?(ON.spec?"구경 중이에요 · 칩은 들어가지 않아요":ON.waitingSeat?"다음 핸드부터 참여해요 (자리를 기다리는 중)":"자리가 없어요 · 나가면 바이인이 계좌로 돌아와요"):(p.wait?"참가자를 기다리는 중…":"");if(!g.P[0].out)ON.rb=false;
 if(g.res&&ON.lastRes!==g.hand){ON.lastRes=g.hand;HIST.push({n:g.hand,t:g.msg.slice(-1)[0]||""})}
 if(!tbl||tbl.mode!=="online"||tbl.code!==ON.code){tbl={mode:"online",code:ON.code,ri:p.ri,name:p.name,buy:p.buy,sb0:p.sb,bb0:p.bb,pz:p.pz};HIST=[]}tbl.pz=p.pz
 if(view==="table"){render()}else{view="table";draw()}}
@@ -547,13 +560,22 @@ if(ON.host){hDo(ON.me,t,to||0,G.hand);return}
 ON.wait=true;ON.msg="…";const v=ON.lastV;render();
 sendIn({t:"act",type:t,to:to||0,h:G.hand}).catch(()=>{});
 setTimeout(()=>{if(ON&&ON.wait&&ON.lastV===v){ON.wait=false;ON.msg="";render()}},5000)}
+async function oShow(){if(!ON||!G||ON.shownH===G.hand)return;ON.shownH=G.hand;if(ON.host){hShow(ON.me,G.hand)}else sendIn({t:"act",type:"show",h:G.hand}).catch(()=>{});render()}
+async function oSit(){if(!ON||!ON.spec||ON.sitting)return;
+if(ACC.bal==null||ACC.bal<ACC.buy){toast="계좌 잔고가 부족해요 ("+fmt(ACC.buy)+"원 필요)";if(view==="table")render();setTimeout(()=>{toast="";if(view==="table")render()},3000);return}
+ON.sitting=true;const code=ON.code,uid=ON.uid,j=rid();const r=await pyCall({t:"buyin",bid:rid(),room:code,uid,j});
+if(!r.ok){ON.sitting=false;toast=r.msg||"바이인에 실패했어요";if(view==="table")render();else draw();setTimeout(()=>{toast="";if(view==="table")render()},3500);return}
+ON.j=j;ON.spec=false;ON.sitting=false;ON.warned=0;remember();const nick=nickOf()||NICK||"Player";S.nick=nick;save();
+const send=()=>ON&&!ON.host&&rq("PUT","rooms/"+code+"/in/"+uid,{t:"join",seq:++ON.seq,n:nick,f:S.char,j,k:ACC.nk}).catch(()=>{});await send();let n=0;
+ONINT.push(setInterval(()=>{if(!ON||ON.host||ON.me>=0||ON.waitingSeat)return;if(++n>8){if(!ON.warned){ON.warned=1;toast="자리가 나지 않거나 방장이 응답하지 않아요. 나가면 바이인이 돌아와요";if(view==="table")render()}return}send()},3000));
+if(ON.snap)cBuild(false);else if(view==="oroom")draw()}
 async function oRebuy(){if(!ON||ON.rb||ON.leaving)return;
 if(ACC.bal==null||ACC.bal<ACC.buy){toast="계좌 잔고가 부족해요 ("+fmt(ACC.buy)+"원 필요)";render();setTimeout(()=>{toast="";render()},3000);return}
 ON.rb=true;render();const bid=rid();const r=await pyCall({t:"buyin",bid,room:ON.code,uid:ON.uid,j:ON.j});
 if(!r.ok){ON.rb=false;toast=r.msg||"리바인에 실패했어요";render();setTimeout(()=>{toast="";render()},3500);return}
 const go=()=>{if(!ON)return;if(ON.host){hRebuy(ON.me,bid);return}sendIn({t:"act",type:"rebuy",bid}).catch(()=>{})};go();
 let n=0;const iv=setInterval(()=>{if(!ON||!ON.rb||++n>10){clearInterval(iv);return}go()},4000);ONINT.push(iv)}
-async function oLeave(){const o=ON;if(!o||o.leaving)return;o.leaving=true;o.leaveMsg="나가는 중 · 칩을 계좌로 정산하고 있어요…";if(view==="table")render();else if(view==="oroom")draw();
+async function oLeave(){const o=ON;if(!o||o.leaving)return;if(o.spec){cleanup();G=null;tbl=null;ONF.err="";ONF.note="";go("online");return}o.leaving=true;o.leaveMsg="나가는 중 · 칩을 계좌로 정산하고 있어요…";if(view==="table")render();else if(view==="oroom")draw();
 try{clearInterval(tmr)}catch(e){}
 const code=o.code,uid=o.uid,j=o.j;
 const hostLeave=()=>{const me=HS.seats.findIndex(s=>s.human&&s.uid===uid);if(me>=0){HS.seats[me].leaving=true;HS.handoff=true;if(atBoundary()){hFlush();hCommit();hAfter()}else if(!HS.g.res&&HS.g.to===me)hPump();else hCommit()}};
@@ -586,22 +608,22 @@ A.innerHTML=nav("online")+'<div class="pg"><h2>ONLINE <small>코드를 공유해
 (ONF.note?'<div style="margin:0 0 10px;padding:10px 14px;border:1px solid #2ee6a0;border-radius:12px;color:#2ee6a0;font-size:13px;text-align:left">'+ONF.note+'</div>':'')+
 '<div class="fr" style="max-width:420px;margin-top:10px">닉네임<input class="inp" id="onick" maxlength="10" placeholder="이름" value="'+(ONF.nick||"").replace(/"/g,"&quot;")+'"></div>'+
 '<div class="onl"><div class="box"><h3>CREATE A ROOM</h3><div class="fr">방 이름<input class="inp" id="oname" maxlength="16" placeholder="(기본: 내 닉네임의 방)" value="'+(ONF.name||"").replace(/"/g,"&quot;")+'"></div><div class="fr">블라인드'+seg("st",ST_L,ONF.st)+'</div><div class="fr">컴퓨터'+seg("lv",LVN,ONF.lv)+'</div><div class="fr">봇 제외'+seg("nb",["봇 채움","사람만"],ONF.nb)+'</div><div class="fr">우승 상품<select class="inp" id="opz">'+prizeOpts()+'</select></div>'+(ONF.pz===-2?'<div class="fr">직접 입력<input class="inp" id="opzc" maxlength="30" placeholder="예: 치킨 한 마리" value="'+(ONF.pcust||"").replace(/"/g,"&quot;")+'"></div>':"")+'<div class="fr">배경'+seg("ri",ROOMS.map(r=>r.n.split(" ")[0]),ONF.ri)+'</div><p class="sub" style="margin:8px 0 0">방장이 나가도 남은 사람이 이어받아 방이 유지돼요. 모두 나가면 방이 닫혀요.</p><button class="pk" id="ocreate" style="background:var(--pk);border-color:var(--pk2);margin-top:12px"'+(b||low?" disabled":"")+'>'+(ONF.busy?"연결 중…":"방 만들기 ("+fmt(ACC.buy)+"원)")+'</button></div>'+
-'<div class="box"><h3>JOIN A ROOM</h3><div style="display:flex;gap:8px"><input class="inp" id="ocode" maxlength="6" placeholder="6글자 코드" style="flex:1;text-transform:uppercase;letter-spacing:4px;font-weight:800" value="'+(ONF.code||"")+'"><button id="ojoin" style="background:#2b6f68;border-color:#2b6f68"'+(b||low?" disabled":"")+'>입장</button></div><p class="sub" style="margin-top:14px">방장이 알려준 코드를 넣으면 빈 컴퓨터 자리에 앉아요 ('+fmt(ACC.buy)+'원). 게임이 진행 중이면 다음 핸드부터 참여해요.</p></div></div>'+
+'<div class="box"><h3>JOIN A ROOM</h3><div style="display:flex;gap:8px"><input class="inp" id="ocode" maxlength="6" placeholder="6글자 코드" style="flex:1;text-transform:uppercase;letter-spacing:4px;font-weight:800" value="'+(ONF.code||"")+'"><button id="ojoin" style="background:#2b6f68;border-color:#2b6f68"'+(b||low?" disabled":"")+'>입장</button><button id="ospec" style="background:#2b2a4a;border-color:#5a5a9a"'+b+'>구경</button></div><p class="sub" style="margin-top:14px">방장이 알려준 코드를 넣고 <b>입장</b>하면 빈자리에 앉고 ('+fmt(ACC.buy)+'원). 게임이 진행 중이면 다음 핸드부터 참여해요), <b>구경</b>은 바이인 없이 보기만 해요 (구경하다 앉을 수도 있어요).</p></div></div>'+
 (low?'<div class="warn">계좌 잔고가 '+fmt(ACC.buy)+'원보다 적어요.</div>':"")+(ONF.err?'<div class="warn">'+ONF.err+'</div>':'')+'</div>';
 wire();fixH();
 if($("opz"))$("opz").onchange=()=>{readF();drawOnline(A)};
 document.querySelectorAll("[data-seg]").forEach(x=>x.onclick=()=>{readF();const [k,v]=x.dataset.seg.split(":");ONF[k]=+v;drawOnline(A)});
-if($("ocreate"))$("ocreate").onclick=createRoom;if($("ojoin"))$("ojoin").onclick=joinRoom;
+if($("ocreate"))$("ocreate").onclick=createRoom;if($("ojoin"))$("ojoin").onclick=()=>joinRoom();if($("ospec"))$("ospec").onclick=()=>joinRoom(true);
 if($("ocode"))$("ocode").oninput=()=>{$("ocode").value=$("ocode").value.toUpperCase().replace(/[^A-Za-z]/g,"")}}
 function lobbyUI(A){const p=ON.host&&HS?HS.cur||snapOf():ON.snap;if(!p){A.innerHTML=nav("online")+'<div class="pg"><p class="sub">연결 중…</p></div>';wire();return}
-const seats=toArr(p.seats);if(!ON.host)ON.me=seats.findIndex(s=>s&&s.u===ON.uid&&s.h);const inn=ON.host||ON.me>=0;
+const seats=toArr(p.seats);if(!ON.host)ON.me=seats.findIndex(s=>s&&s.u===ON.uid&&s.h);const inn=ON.host||ON.me>=0||ON.sitting;
 A.innerHTML=nav("online")+'<div class="pg"><h2>'+(p.name||"ROOM").replace(/</g,"&lt;")+' <small>'+(p.nb?"사람만 · ":"")+ST_L[Math.max(0,ONSTK.findIndex(s=>s[0]===p.sb))]+' · 6-max</small></h2>'+
 '<div class="onl"><div class="box"><h3>ROOM CODE</h3><div class="ocode">'+ON.code+'</div>'+(p.pz?'<p class="sub" style="margin-top:10px">🏆 우승 상품 · <b style="color:#ffe9a6">'+String(p.pz).replace(/</g,"&lt;")+'</b></p>':'')+'<button id="ocopy" style="margin-top:8px">코드 복사</button><p class="sub" style="margin-top:12px">친구에게 이 코드를 알려 주세요. '+(p.nb?'사람만 하는 방이라 빈자리는 비어 있고, 2명 이상 모이면 시작해요.':'빈자리는 컴퓨터가 앉아 있다가 친구가 들어오면 자리를 비켜요.')+'</p></div>'+
 '<div class="box"><h3>SEATS</h3><div class="pl lst">'+seats.map((s,i)=>s.e?'<div style="opacity:.4"><span><b>빈자리</b>기다리는 중</span></div>':'<div class="'+(s.u===ON.uid&&s.h?"me":"")+'"><img src="'+sprite(s.f||0)+'"><span><b>'+(s.n||"?").replace(/</g,"&lt;")+'</b>'+(s.u===p.host&&s.h?"HOST":s.h?"PLAYER":"AI")+(s.u===ON.uid&&s.h?" · YOU":"")+'</span></div>').join("")+'</div>'+
-(ON.host&&!ON.leaving?'<button class="pk" id="ostart" style="background:var(--pk);border-color:var(--pk2);margin-top:14px">게임 시작</button>':'<p class="sub" style="margin-top:14px">'+(ON.leaving?(ON.leaveMsg||"정산 중…"):inn?"방장이 시작하기를 기다리는 중이에요…":"자리에 앉는 중…")+'</p>')+
+(ON.host&&!ON.leaving?'<button class="pk" id="ostart" style="background:var(--pk);border-color:var(--pk2);margin-top:14px">게임 시작</button>':'<p class="sub" style="margin-top:14px">'+(ON.leaving?(ON.leaveMsg||"정산 중…"):ON.spec?"구경 중이에요 · 칩은 들어가지 않아요":inn?"방장이 시작하기를 기다리는 중이에요…":"자리에 앉는 중…")+'</p>')+(ON.spec&&!ON.leaving?'<button class="pk" id="osit" style="background:var(--pk);border-color:var(--pk2);margin-top:8px;width:100%">앉기 ('+fmt(ACC.buy)+'원)</button>':'')+
 (ON.leaving?'':'<button id="oleave" style="margin-top:8px;width:100%">나가기</button>')+'</div></div>'+(ONF.err?'<div class="warn">'+ONF.err+'</div>':'')+'</div>';
 wire();fixH();if($("ocopy"))$("ocopy").onclick=()=>{try{navigator.clipboard.writeText(ON.code)}catch(e){}$("ocopy").textContent="복사됨"};
-if($("ostart"))$("ostart").onclick=()=>{hStart()};if($("oleave"))$("oleave").onclick=oLeave}
+if($("ostart"))$("ostart").onclick=()=>{hStart()};if($("osit"))$("osit").onclick=oSit;if($("oleave"))$("oleave").onclick=oLeave}
 // 새로 고침·화면 재생성 뒤에도 방으로 돌아가기
 function autoRejoin(){try{const m=JSON.parse(sessionStorage.getItem(SKEY)||"null");if(!m||ON||!FBC||ACC.bal==null)return;ONF.code=m.code;ONF.nick=ONF.nick||S.nick||NICK;joinRoom()}catch(e){}}
 
