@@ -1,8 +1,10 @@
 """🃏 포커 화면 (직접 만든 Streamlit 컴포넌트: arena_poker/index.html).
 
-칩은 모두 가상 점수예요. 계좌 잔고·랭킹과 연결되지 않고, 보유 칩은 이 브라우저에만 저장됩니다.
-ONLINE 탭(친구와 함께 하기)은 Streamlit Secrets 의 [firebase] 설정이 있을 때만 켜져요."""
+- PLAY(컴퓨터와 하기): 가상 칩이라 계좌와 무관해요.
+- ONLINE(사람들과 하기): 내 계좌(원)와 연결돼요. 입장·리바인은 20,000원, 나갈 때 남은 칩이 계좌로 돌아와요.
+  Streamlit Secrets 의 [firebase] 설정이 있을 때만 켜져요."""
 
+import time
 from pathlib import Path
 
 import streamlit as st
@@ -24,6 +26,69 @@ def _firebase():
     return None
 
 
+def _handle(msg, nick):
+    """화면이 보낸 요청 처리. 금액은 화면 말을 믿지 않고 서버에서 정해요."""
+    import arena_poker_bank as bank
+
+    kind = msg.get("t")
+
+    if kind == "buyin":
+        ok, text = bank.buyin(nick, msg.get("bid"), msg.get("room"), msg.get("uid"), msg.get("j"))
+        return {"ok": ok, "msg": text}
+
+    if kind == "settle":
+        notes = bank.settle(nick)
+        return {"ok": True, "msg": " · ".join(notes)}
+
+    return {"ok": False, "msg": "알 수 없는 요청이에요."}
+
+
 def render(data=None, nick=None):
-    st.caption("가상 칩으로 즐기는 무료 텍사스 홀덤이에요. 계좌 잔고와 무관하고 현금 가치가 없어요.")
-    _POKER(key="poker", default=None, fb=_firebase(), nick=nick or "")
+    st.caption("PLAY는 가상 칩이고, ONLINE은 내 계좌(원)와 연결돼요.")
+
+    fb = _firebase()
+    state = st.session_state
+    bal, nk = None, ""
+
+    if fb and nick:
+        try:
+            import arena_poker_bank as bank
+            import arena_store as store
+
+            nk = store.nick_key(nick)
+            box = ((data or {}).get("poker") or {}).get(nk) or {}
+
+            if box.get("esc") and time.time() - state.get("pk_last_settle", 0) > 20:   # 화면을 그냥 닫았던 판이 남아 있으면 자동 정산
+                state["pk_last_settle"] = time.time()
+                notes = bank.settle(nick)
+                if notes:
+                    st.toast(" · ".join(notes))
+
+            bal = bank.balance(nick)
+        except Exception:
+            bal = None
+
+    val = _POKER(key="poker", default=None, fb=fb, nick=nick or "", nk=nk, bal=bal, buy=20000, ack=state.get("pk_ack"))
+
+    if isinstance(val, dict) and val.get("id") and nick and fb:
+        seen = state.setdefault("pk_seen", [])
+
+        if val["id"] not in seen:
+            seen.append(val["id"])
+            del seen[:-60]
+
+            try:
+                ack = _handle(val, nick)
+            except Exception as error:
+                ack = {"ok": False, "msg": f"처리하지 못했어요 ({str(error)[:60]})"}
+
+            try:
+                import arena_poker_bank as bank
+
+                ack["bal"] = bank.balance(nick)
+            except Exception:
+                pass
+
+            ack["id"] = val["id"]
+            state["pk_ack"] = ack
+            st.rerun()

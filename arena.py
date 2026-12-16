@@ -2061,12 +2061,17 @@ def main():
         except Exception:
             pass
 
-    try:
-        import arena_radar_ui
+    # 채팅·제보 상자는 항상 같은 '그릇' 하나 안에 그려요.
+    # (열고 닫을 때 화면 위쪽 요소 개수가 바뀌면, 아래쪽 포커 화면이 통째로 새로 불러와져서 처음으로 돌아갔어요)
+    with st.container(key="dock_root"):
+        st.markdown("<style>.st-key-dock_root{height:0!important;min-height:0!important;overflow:visible!important}</style>", unsafe_allow_html=True)
 
-        arena_radar_ui.render_dock(data, nick, now.date() if hasattr(now, "date") else datetime.date.today())
-    except Exception:
-        pass
+        try:
+            import arena_radar_ui
+
+            arena_radar_ui.render_dock(data, nick, now.date() if hasattr(now, "date") else datetime.date.today())
+        except Exception:
+            pass
 
     if judge_error:
         st.warning(judge_error)
