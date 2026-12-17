@@ -29,6 +29,24 @@ header[data-testid="stHeader"] {{ background: {BG} !important; border-bottom: 1p
 [data-testid="stSidebar"] * {{ color: {TEXT} !important; }}
 [data-testid="stToolbar"] *, [data-testid="stHeader"] * {{ color: {TEXT} !important; }}
 
+/* 무엇이든 글씨는 밝게 (아래의 개별 규칙이 예외를 다시 덮어씁니다) */
+.stApp *:not(svg):not(path):not(rect):not(circle) {{ color: {TEXT} !important; }}
+.stApp [data-baseweb="select"] *, .stApp [data-baseweb="popover"] * {{ color: {TEXT} !important; }}
+.stApp label, .stApp label *, .stApp [data-testid="stWidgetLabel"], .stApp [data-testid="stWidgetLabel"] * {{ color: {TEXT} !important; opacity: 1 !important; }}
+.stApp summary, .stApp summary *, .stApp details summary p {{ color: {TEXT} !important; opacity: 1 !important; }}
+.stApp [data-testid="stToggle"] *, .stApp [data-testid="stCheckbox"] * {{ color: {TEXT} !important; opacity: 1 !important; }}
+.stApp [data-testid="stTooltipIcon"] svg, .stApp [data-testid="stTooltipHoverTarget"] svg {{ fill: {SUB} !important; color: {SUB} !important; }}
+
+/* 날짜·팝오버·작은 버튼 */
+.stApp [data-testid="stDateInput"] *, .stApp [data-testid="stTimeInput"] * {{ background-color: {ALT} !important; color: {TEXT} !important; -webkit-text-fill-color: {TEXT} !important; border-color: {LINE} !important; }}
+.stApp [data-testid="stDateInput"] [data-testid="stWidgetLabel"], .stApp [data-testid="stDateInput"] [data-testid="stWidgetLabel"] * {{ background-color: transparent !important; }}
+.stApp [data-testid="stPopover"] button, .stApp [data-testid="stPopoverButton"], .stApp [data-testid="stPopover"] > div > button {{
+    background: {ALT} !important; border: 1px solid {LINE} !important; }}
+.stApp [data-testid="stPopover"] button svg, .stApp [data-testid="stPopoverButton"] svg {{ fill: {TEXT} !important; color: {TEXT} !important; }}
+.stApp [data-baseweb="calendar"], .stApp [data-baseweb="calendar"] * {{ background-color: {ALT} !important; color: {TEXT} !important; }}
+.stApp [data-baseweb="input"], .stApp [data-baseweb="textarea"], .stApp [data-baseweb="base-input"],
+.stApp [data-testid="stTextInput"] > div > div, .stApp [data-testid="stTextArea"] > div > div {{ border-color: {LINE} !important; background: {ALT} !important; }}
+
 /* 글씨는 전부 밝게 */
 h1, h2, h3, h4, h5, h6, p, li, span, label, small, strong, b, em, td, th, summary,
 .stMarkdown, .stMarkdown *, [data-testid="stMarkdownContainer"] *,
@@ -36,9 +54,9 @@ h1, h2, h3, h4, h5, h6, p, li, span, label, small, strong, b, em, td, th, summar
 [data-testid="stExpander"] summary *, [data-testid="stMetric"] *, [data-testid="stTabs"] button * {{
     color: {TEXT} !important;
 }}
-[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] *,
-[data-testid="stMetricLabel"] *, .stCaption {{ color: {SUB} !important; opacity: 1 !important; }}
-a, a * {{ color: #7DB8FF !important; }}
+.stApp [data-testid="stCaptionContainer"], .stApp [data-testid="stCaptionContainer"] *,
+.stApp [data-testid="stMetricLabel"] *, .stApp .stCaption {{ color: {SUB} !important; opacity: 1 !important; }}
+.stApp a, .stApp a * {{ color: #7DB8FF !important; }}
 code, pre {{ background: {ALT} !important; color: {TEXT} !important; }}
 
 /* 카드·접이식·구분선 */
@@ -77,7 +95,7 @@ hr {{ border-color: #262B33 !important; }}
 [data-testid="stBaseButton-primary"], .stButton > button[kind="primary"] {{
     background: {ACCENT} !important; border-color: {ACCENT} !important; color: #06210F !important;
 }}
-[data-testid="stBaseButton-primary"] *, .stButton > button[kind="primary"] * {{ color: #06210F !important; font-weight: 700 !important; }}
+.stApp [data-testid="stBaseButton-primary"], .stApp [data-testid="stBaseButton-primary"] *, .stApp .stButton > button[kind="primary"] * {{ color: #06210F !important; font-weight: 700 !important; }}
 button:disabled, button[disabled] {{ opacity: .55 !important; }}
 
 /* 탭 */
