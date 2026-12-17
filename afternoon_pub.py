@@ -28,6 +28,7 @@ except Exception:  # ip_notice.py 가 없으면 예전 안내 문구로 대신�
     def render_ip_help(key="ip_help"):
         st.warning("허용 IP 문제로 보입니다. 토스증권 PC 웹 → 설정 → Open API → 허용 IP 관리에 서버 IP를 등록하세요.")
 from usage_store import load_usage, add_usage
+import dark_ui
 
 from device import sidebar_state as _sidebar_state
 
@@ -4085,6 +4086,38 @@ def render_token_usage():
         on_click=refresh_token_usage,
     )
 
+TOKEN_TOP = {"box": None}
+
+
+def render_token_top():
+    """화면 맨 위 Groq 토큰 현황 (장전 시황 화면과 같은 모양)."""
+
+    box = TOKEN_TOP.get("box")
+
+    if box is None:
+        return
+
+    try:
+        usage = load_usage()
+        used = int(usage.get("tokens", 0) or 0)
+        calls = int(usage.get("calls", 0) or 0)
+        remaining = max(0, GROQ_DAILY_TOKEN_LIMIT - used)
+
+        with box.container():
+            with st.container(border=True):
+                c1, c2, c3 = st.columns(3)
+                c1.metric("오늘 남은 토큰 (추정)", f"{remaining:,}")
+                c2.metric("오늘 사용 토큰", f"{used:,} / {GROQ_DAILY_TOKEN_LIMIT:,}")
+                c3.metric("오늘 API 호출", f"{calls}회")
+                st.progress(min(1.0, used / GROQ_DAILY_TOKEN_LIMIT))
+
+                if remaining < 60_000:
+                    st.warning("오늘 남은 토큰이 적어요. AI 생성은 아끼거나 내일 사용하세요.")
+
+    except Exception:
+        pass
+
+
 def call_groq_headline(prompt):
     """Groq API로 헤드라인 후보를 받아 원문 텍스트를 돌려줍니다."""
 
@@ -4907,19 +4940,11 @@ def build_markdown(snapshot, time_text="확인 불가"):
 
     lines += ["", "", f"### 🔺 {top_title('급등 특징주', len(snapshot['gainers']), suffix)}{up_note}", ""]
 
-    lines += stock_table_lines(
-        snapshot["gainers"],
-        "상승 이유",
-        session.get("show_up_reason", True),
-    )
+    lines += stock_table_lines(snapshot["gainers"], "상승 이유", False)
 
     lines += ["", "", f"### 🔻 {top_title('급락 특징주', len(snapshot['losers']), suffix)}{down_note}", ""]
 
-    lines += stock_table_lines(
-        snapshot["losers"],
-        "하락 이유",
-        session.get("show_down_reason", True),
-    )
+    lines += stock_table_lines(snapshot["losers"], "하락 이유", False)
 
     lines += [
         "",
@@ -5324,13 +5349,6 @@ def render_stock_section(
         unsafe_allow_html=True,
     )
 
-    show_reason = toggle.checkbox(
-        f"시황글에 {reason_label} 열 포함",
-        value=True,
-        key=toggle_key,
-        help=f"끄면 시황글 표에서 {reason_label} 열이 빠집니다.",
-    )
-
     toggle.checkbox(
         "시황글 제목 옆에 '확인 필수' 문구 포함",
         value=False,
@@ -5342,7 +5360,7 @@ def render_stock_section(
         st.warning(empty_message)
         return
 
-    widths = [2, 1.2, 1.2, 4, 2]
+    widths = [2.4, 1.3, 1.3, 3.2]
 
     labels = st.columns(widths)
 
@@ -5352,14 +5370,13 @@ def render_stock_section(
             "종목",
             "현재가",
             "등락률",
-            reason_label if show_reason else f"{reason_label} (시황글 제외)",
             "관련 테마",
         ]
     ):
         col.caption(text)
 
     for stock in stocks:
-        a, b, c, d, e = st.columns(
+        a, b, c, d = st.columns(
             widths,
             vertical_alignment="center",
         )
@@ -5395,36 +5412,17 @@ def render_stock_section(
         if edited_pct is not None:
             stock["pct"] = edited_pct
 
-        reason_key = f"{prefix}_reason_{key_tag}_{stock['symbol']}"
-        reason_auto_key = f"{reason_key}__auto"
-
-        # 직접 고친 칸은 그대로 두고, 고치지 않은 칸만 새 자동값으로 갱신
-        if (
-            reason_key not in st.session_state
-            or st.session_state[reason_key] == st.session_state.get(reason_auto_key)
-        ):
-            st.session_state[reason_key] = stock["reason"]
-
-        st.session_state[reason_auto_key] = stock["reason"]
-
         text_col, info_col = d.columns([7, 1], vertical_alignment="center")
-
-        stock["reason"] = text_col.text_input(
-            reason_label,
-            key=reason_key,
-            label_visibility="collapsed",
-            disabled=not show_reason,
-        )
 
         sources = stock.get("sources") or []
 
         with info_col.popover(
             "ⓘ",
-            help="이유 요약에 사용한 뉴스 출처",
+            help="테마 분류에 참고한 뉴스 출처",
             disabled=not sources,
             use_container_width=True,
         ):
-            st.markdown(f"**{stock['name']} · {reason_label} 출처**")
+            st.markdown(f"**{stock['name']} · 뉴스 출처**")
 
             for source in sources:
                 safe_title = (
@@ -5453,7 +5451,7 @@ def render_stock_section(
                 if meta:
                     st.caption(meta)
 
-        stock["theme"] = e.text_input(
+        stock["theme"] = text_col.text_input(
             "테마",
             value=stock["theme"],
             key=f"{prefix}_theme_{key_tag}_{stock['symbol']}",
@@ -5519,6 +5517,9 @@ def main():
     st.title("MTNW 오후 시황")
     st.caption("🧪 테스트 페이지 · 토스 허용 IP 없이 네이버·야후 공개 데이터로 동작합니다. 기존 오후 시황 페이지와 별개입니다.")
     apply_label_style()
+    dark_ui.apply()
+    TOKEN_TOP["box"] = st.empty()
+    render_token_top()
 
     # 시총 100위 모드를 기본값으로 시작합니다.
     st.session_state.setdefault("uni_all", False)
@@ -5808,6 +5809,7 @@ def main():
             # 첫 화면에서만 자동 생성합니다. 이후에는 사용자의 수정 내용을 유지합니다.
             if "summary" not in st.session_state:
                 st.session_state["summary"] = generate_market_summary(snapshot)
+                render_token_top()
 
             issue_auto_col, issue_auto_opt = st.columns([2, 3], vertical_alignment="center")
             issue_auto_col.button(
@@ -6206,11 +6208,11 @@ def main():
 def apply_label_style(theme_mode="라이트"):
     """네이버페이 증권 느낌의 화이트 카드 UI. 상승=빨강, 하락=파랑(국내 증권 관례)."""
 
-    dark = False  # 밝은 화면 (라이트로 되돌리려면 False)
+    dark = True  # 다크 화면 (라이트로 되돌리려면 False)
 
     if dark:
         page_bg, card_bg, card_alt = "#0F1011", "#161718", "#1E1F21"
-        border, text, muted = "#2A2B2E", "#ECEDEF", "#8E9299"
+        border, text, muted = "#343A44", "#F2F4F7", "#C9CED6"
         up, down = "#FF6B6B", "#5B9BFF"
         hair = "#222325"
     else:

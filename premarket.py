@@ -33,6 +33,10 @@ from device import sidebar_state as _sidebar_state
 
 st.set_page_config(page_title="MTNW 장전 시황", layout="wide", initial_sidebar_state=_sidebar_state())
 
+import dark_ui
+
+dark_ui.apply()
+
 KST = ZoneInfo("Asia/Seoul")
 WEEKDAYS = "월화수목금토일"
 

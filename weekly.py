@@ -26,6 +26,10 @@ from device import sidebar_state as _sidebar_state
 
 st.set_page_config(page_title="MTNW 주간 정리", layout="wide", initial_sidebar_state=_sidebar_state())
 
+import dark_ui
+
+dark_ui.apply()
+
 KST = ZoneInfo("Asia/Seoul")
 WEEKDAYS = "월화수목금토일"
 DAY_LABELS = "월화수목금"
@@ -2257,7 +2261,7 @@ def copy_buttons(markdown):
 # 11. 화면
 # ===============================================================
 
-INDEX_LINE_COLORS = {"코스피": "#191F28", "코스닥": "#03C75A"}
+INDEX_LINE_COLORS = {"코스피": "#F2F4F7", "코스닥": "#03C75A"}
 
 
 def render_index_chart(info):
@@ -2300,18 +2304,27 @@ def render_index_chart(info):
         base = alt.Chart(df).encode(x=x, y=y, color=color)
 
         line = base.mark_line(point=True, strokeWidth=2.5)
-        labels = base.mark_text(dy=-12, fontSize=12).encode(
+        labels = base.mark_text(dy=-12, fontSize=12, color="#F2F4F7").encode(
             text=alt.Text("등락률:Q", format="+.2f"),
         )
         zero = (
             alt.Chart(pd.DataFrame({"기준": [0]}))
-            .mark_rule(color="#8B95A1", strokeDash=[4, 4])
+            .mark_rule(color="#C9CED6", strokeDash=[4, 4])
             .encode(y="기준:Q")
         )
 
-        chart = (zero + line + labels).properties(height=320)
+        chart = (
+            (zero + line + labels)
+            .properties(height=320, background="transparent")
+            .configure_axis(
+                labelColor="#E6E9EE", titleColor="#E6E9EE",
+                gridColor="#2B3038", domainColor="#4A515C", tickColor="#4A515C",
+            )
+            .configure_legend(labelColor="#F2F4F7", titleColor="#F2F4F7")
+            .configure_view(stroke=None)
+        )
 
-        st.altair_chart(chart, use_container_width=True)
+        st.altair_chart(chart, use_container_width=True, theme=None)
 
     except Exception:
         # altair를 쓸 수 없는 환경에서는 기본 꺾은선 차트로 대신 보여줍니다.
