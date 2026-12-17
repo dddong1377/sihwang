@@ -273,26 +273,6 @@ def coin_closes(market):
         return []
 
 
-def intraday(code):
-    """실시간 차트의 첫 화면용 최근 1분봉 [(ms, 가격)] (오래된 순). 못 받으면 []."""
-
-    import arena_index as ix
-
-    try:
-        if ix.is_coin(code):
-            rows = _upbit("candles/minutes/1", {"market": ix.symbol_of(code), "count": 120}) or []
-
-            return sorted((int(r["timestamp"]), float(r["trade_price"])) for r in rows)
-
-        r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{ix.symbol_of(code)}", params={"range": "1d", "interval": "1m"}, headers=_HEAD, timeout=7)
-        res = r.json()["chart"]["result"][0]
-        pts = [(int(ts) * 1000, float(c)) for ts, c in zip(res.get("timestamp") or [], res["indicators"]["quote"][0].get("close") or []) if c]
-
-        return pts[-120:]
-    except Exception:
-        return []
-
-
 def intraday_candles(code):
     """실시간 차트 첫 화면용 1분봉 [[ms, 시, 고, 저, 종, 거래량], ...] (오래된 순). 못 받으면 []."""
 

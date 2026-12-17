@@ -294,17 +294,6 @@ def scorecard(trades, index_rows=None):
 # 화면
 # ---------------------------------------------------------------
 
-def _strip(nick, summary, market_label, now):
-    cells = [
-        cell("계정", nick or "게스트", "토너먼트 로그인" if nick else "토너먼트에서 로그인", ""),
-        cell("총 자산", f"{summary['equity'] / 10000:,.0f}만" if summary else "-", f"수익률 {_f(summary['ret'], 2, True, '%')}" if summary else "계좌 연동 전", _tone(summary["ret"]) if summary else ""),
-        cell("투자 가능", f"{summary['free'] / 10000:,.0f}만" if summary else "-", "현금 − 예치금 500만" if summary else "", "qt-ok"),
-        cell("주식 평가", f"{summary['value'] / 10000:,.0f}만" if summary else "-", f"평가손익 {summary['unrealized'] / 10000:+,.0f}만" if summary else "", ""),
-        cell("시장 국면", market_label or "-", "KOSPI 60일선 기준", ""),
-        cell("시각", now.strftime("%H:%M"), now.strftime("%m/%d") + ' <span class="qt-live">LIVE</span>', ""),
-    ]
-    md('<div class="qt-strip">' + "".join(cells) + "</div>")
-
 
 def _sizing_and_order(nick, summary, m, today, inv, iv, data):
     st.markdown(f"##### {m['name']} · 포지션 크기와 주문")

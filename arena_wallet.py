@@ -68,12 +68,6 @@ def day_bets(data, day, key):
     return bets or None
 
 
-def day_pnl(data, day, key):
-    bets = day_bets(data, day, key)
-
-    return None if bets is None else sum(b["pnl"] for b in bets)
-
-
 def _spent(data, key, month_text):
     """그 달에 상점에서 쓴 돈 [(날짜, 금액)]."""
 
@@ -209,25 +203,6 @@ def perfect_days(data, key):
         count += int(total >= 3 and hits == total)
 
     return count
-
-
-def month_board(data, year, month):
-    """그 달 수익률 순위. 판정된 대결에 투자한 사람만. [{nick, ret, pnl, balance, days}] 수익률 순."""
-
-    rows = []
-
-    for key, user in (data.get("users") or {}).items():
-        account = season_account(data, key, year, month)
-
-        if account["days"]:
-            rows.append({
-                "nick": user["nick"], "ret": account["ret"], "pnl": account["pnl"],
-                "balance": account["balance"], "days": len(account["days"]),
-            })
-
-    rows.sort(key=lambda r: (-r["ret"], -r["pnl"], r["nick"]))
-
-    return rows
 
 
 def past_seasons(data, key, today):

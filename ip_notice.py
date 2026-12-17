@@ -6,12 +6,6 @@ import streamlit as st
 IP_BLOCK_WORDS = ("HTTP 403", "IP address not allowed", "허용 IP")
 
 
-def is_ip_block(text):
-    """오류 문구가 '허용 IP에 없어서 막힘'으로 보이는지."""
-
-    return any(word in str(text) for word in IP_BLOCK_WORDS)
-
-
 @st.cache_data(ttl=120, show_spinner=False)
 def _lookup():
     """서버가 밖으로 나갈 때의 공인 IP (IPv4, IPv6)."""

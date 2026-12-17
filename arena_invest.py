@@ -87,12 +87,6 @@ def codes_of(data, key, month_key):
     return list(dict.fromkeys(list(replay(trades_of(data, key, month_key))[0]) + mg.codes_open(data, key, month_key)))
 
 
-def free_cash(data, key, year, month):
-    """500만원을 남기고 주식을 사는 데 쓸 수 있는 돈 (0 이상)."""
-
-    return max(0, cash_of(data, key, year, month) - RESERVE)
-
-
 def summary(data, key, year, month, price_of):
     """{cash, free, holdings[], value, cost, unrealized, realized, equity, ret, balance, trades}
 

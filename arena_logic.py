@@ -78,10 +78,6 @@ def open_of(day, tz=None):
     return datetime.datetime.combine(day, OPEN_AT, tzinfo=tz)
 
 
-def deadline_passed(day, now):
-    return now >= deadline_of(day, now.tzinfo)
-
-
 def phase(day, now):
     """'before'(투표 열리기 전) | 'open'(08:00~08:59) | 'closed'(09:00 이후)"""
 
@@ -410,48 +406,6 @@ def day_standings(data, day):
 
 def week_start(day):
     return day - datetime.timedelta(days=day.weekday())
-
-
-def week_standings(data, monday):
-    """주간 토너먼트: 그 주 월~금 일간 대결의 맞힌·틀린 개수를 합친 순위.
-
-    각 행에 요일별 성적 "days": {요일 번호: (맞힘, 틀림)}이 들어 있습니다. 진행 중인 주도 현재까지 합산합니다."""
-
-    totals = {}
-
-    for offset in range(5):
-        day = (monday + datetime.timedelta(days=offset)).isoformat()
-        scores = _round_scores(data, day)
-
-        for key, (h, m) in (scores or {}).items():
-            row = totals.setdefault(key, {
-                "nick": data["users"][key]["nick"], "hits": 0, "misses": 0, "days": {},
-            })
-            row["hits"] += h
-            row["misses"] += m
-            row["days"][offset] = (h, m)
-
-    return _standings(list(totals.values()))
-
-
-def week_complete(data, monday, now):
-    """금요일 장마감(15:40) 이후이고 그 주 라운드가 모두 판정(또는 무효) 처리됐으면 True → 주간 우승·꼴찌 확정."""
-
-    friday = monday + datetime.timedelta(days=4)
-
-    if now < datetime.datetime.combine(friday, CLOSE_CONFIRM, tzinfo=now.tzinfo):
-        return False
-
-    rounds = [
-        data["rounds"][(monday + datetime.timedelta(days=i)).isoformat()]
-        for i in range(5)
-        if (monday + datetime.timedelta(days=i)).isoformat() in data["rounds"]
-    ]
-
-    if not rounds:
-        return False
-
-    return all(rec.get("state", "open") != "open" for rec in rounds)
 
 
 def pick_share(data, day, index):

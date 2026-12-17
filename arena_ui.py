@@ -481,24 +481,6 @@ def round_strip(items):
     return f'<div class="ar-rounds">{cells}</div>'
 
 
-def prize_cards(cards):
-    """cards: [{'title','name','how','line','sub'}]"""
-
-    out = []
-
-    for c in cards:
-        how = f'<div class="h">{esc(c["how"])}</div>' if c.get("how") else ""
-        sub = f'<div class="r">{esc(c["sub"])}</div>' if c.get("sub") else ""
-        out.append(
-            f'<div class="ar-pz"><div class="k">{esc(c["title"])}</div><div class="v">{esc(c["name"])}</div>{how}'
-            f'<div class="t">🍀 꼴찌가 상품을 쏩니다!</div><div class="r">{esc(c["line"])}</div>{sub}</div>'
-        )
-
-    one = ' style="grid-template-columns:1fr"' if len(out) == 1 else ""
-
-    return f'<div class="ar-prizes"{one}>{"".join(out)}</div>'
-
-
 def prize_hero(title, name, how, outcome):
     """일간 토너먼트 상품을 가운데에 크게. outcome: {'text'} 또는 {'date','win','lose','lose_label','lose_note'}"""
 

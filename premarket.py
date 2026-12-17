@@ -1363,21 +1363,6 @@ def build_main_index_rows(rows):
     return result
 
 
-def report_index_rows(rows, main_rows):
-    """리포트에 쓸 표: 해외 주요 7개 + Toss에서 확인된 보조 지표."""
-
-    main_labels = {row["label"] for row in main_rows}
-
-    extras = [
-        row for row in rows
-        if row.get("code") in KNOWN_INDEX_CODES
-        and row["label"] not in main_labels
-        and row["text"] != "확인 불가"
-    ]
-
-    return list(main_rows) + extras
-
-
 def indices_markdown(rows):
     lines = [
         "| 구분 | 종가/현재가 (전일 대비) | 기준 시각 | 비고 |",
@@ -4123,24 +4108,6 @@ def _cal_country(value):
         return "미국"
 
     return value.upper() if value else "국가 미표기"
-
-
-def _cal_kst_hhmm(value):
-    value = str(value or "").strip()
-
-    if not value:
-        return ""
-
-    try:
-        dt = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-        if dt.tzinfo:
-            dt = dt.astimezone(KST)
-
-        return dt.strftime("%H:%M")
-
-    except ValueError:
-        return ""
 
 
 def _calendar_event_row(event):

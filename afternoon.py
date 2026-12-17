@@ -4325,6 +4325,108 @@ def autofill_checks():
         state["checks_note"] = f"일정 자동 수집 실패: {error} · 직접 확인 후 입력해 주세요."
 
 
+_UP_WORDS = ("상승", "급등", "강세", "신고가", "최고", "반등", "호조", "돌파")
+_DOWN_WORDS = ("하락", "급락", "약세", "부진", "최저", "폭락", "우려", "쇼크")
+
+
+def _issue_direction(text):
+    """제목·요약에 든 단어로 🔺/🔻/➖ 방향을 정합니다."""
+
+    up = sum(text.count(word) for word in _UP_WORDS)
+    down = sum(text.count(word) for word in _DOWN_WORDS)
+
+    if up > down:
+        return "🔺"
+
+    if down > up:
+        return "🔻"
+
+    return "➖"
+
+
+def autofill_issues():
+    """[이슈 자동 채우기] 토스 주요 뉴스에서 서로 다른 주제 3건을 골라
+    제목·링크·기사 본문·핵심 정리·관련 종목·방향까지 이슈 1~3에 한 번에 넣습니다.
+    이미 직접 쓴 칸은 건드리지 않고, '이미 쓴 칸도 덮어쓰기'를 켜면 모두 새로 채웁니다."""
+
+    state = st.session_state
+    overwrite = bool(state.get("issue_auto_overwrite"))
+
+    try:
+        items = fetch_toss_dashboard_news("ALL_HIGHLIGHT", limit=20)
+
+        if len(items) < 3:
+            items = items + fetch_toss_dashboard_news("HOT", limit=20)
+
+    except Exception as error:
+        state["issue_auto_note"] = f"뉴스 자동 수집 실패: {error} · 아래 토스 뉴스 목록이나 직접 입력을 써 주세요."
+        return
+
+    slots = []
+
+    for i in (1, 2, 3):
+        title = str(state.get(f"is{i}t", "")).strip()
+        written = bool(
+            (title and title not in DEFAULT_ISSUE_TITLES)
+            or str(state.get(f"is{i}c", "")).strip()
+        )
+
+        if overwrite or not written:
+            slots.append(i)
+
+    if not slots:
+        state["issue_auto_note"] = "세 칸 모두 이미 작성돼 있어요. 덮어쓰려면 '이미 쓴 칸도 덮어쓰기'를 켜 주세요."
+        return
+
+    picked = []
+    used_tokens = []
+
+    for item in items:
+        title = clean_title(item.get("title", ""))
+        tokens = issue_tokens(title)
+
+        if not title or not (item.get("url") or item.get("summary") or item.get("news_id")):
+            continue
+
+        if any(len(tokens & other) >= 2 for other in used_tokens):
+            continue
+
+        picked.append(item)
+        used_tokens.append(tokens)
+
+        if len(picked) >= len(slots):
+            break
+
+    filled = []
+
+    with st.spinner("이슈 자동 채우는 중... (기사 본문을 읽고 요약합니다)"):
+        for i, item in zip(slots, picked):
+            for suffix in ("link", "src", "c", "s", "note"):
+                state[f"is{i}{suffix}"] = ""
+
+            use_toss_news_for_issue(i, item)
+
+            if state.get(f"is{i}link", "").strip():
+                load_article(i)
+
+            if not state.get(f"is{i}src", "").strip():
+                state[f"is{i}src"] = f"{item.get('title', '')}\n\n{item.get('summary', '')}".strip()
+
+            summarize_issue(i)
+
+            state[f"is{i}m"] = _issue_direction(
+                f"{item.get('title', '')} {item.get('summary', '')}"
+            )
+            filled.append(i)
+
+    state["issue_auto_note"] = (
+        f"이슈 {', '.join(str(i) for i in filled)}번을 토스 주요 뉴스로 채웠어요. "
+        "내용은 칸에서 자유롭게 고치세요."
+        if filled
+        else "쓸 만한 뉴스를 찾지 못했어요. 직접 입력해 주세요."
+    )
+
+
 def top_title(base, count, suffix=""):
     """종목이 5개(또는 3개)에 못 미치면 실제 개수에 맞춰 'TOP N'으로 표시합니다. 0개면 숫자를 뺍니다."""
 
@@ -5408,6 +5510,19 @@ def main():
             if "summary" not in st.session_state:
                 st.session_state["summary"] = generate_market_summary(snapshot)
 
+            issue_auto_col, issue_auto_opt = st.columns([2, 3], vertical_alignment="center")
+            issue_auto_col.button(
+                "이슈 자동 채우기 (토스 주요 뉴스 3건)",
+                key="issue_auto_btn",
+                type="primary",
+                icon=":material/auto_awesome:",
+                on_click=autofill_issues,
+                use_container_width=True,
+            )
+            issue_auto_opt.checkbox("이미 쓴 칸도 덮어쓰기", key="issue_auto_overwrite")
+            if st.session_state.get("issue_auto_note"):
+                st.caption(st.session_state["issue_auto_note"])
+
             summary_btn_col, summary_note_col = st.columns([1.7, 5], vertical_alignment="center")
             summary_btn_col.button(
                 "한 줄 요약 자동 생성 / 다시 생성",
@@ -5468,9 +5583,6 @@ def main():
                 toss_news_items = st.session_state.get("toss_dashboard_news", []) or []
                 if toss_news_items:
                     news_note_col.caption(f"{len(toss_news_items)}건 표시 · 조회 결과는 최대 3분간 캐시됩니다.")
-
-                    with st.expander("토스 뉴스 원본 구조 확인 (첫 번째 기사)"):
-                        st.json(toss_news_items[0].get("raw") or {})
 
                     for news_idx, news_item in enumerate(toss_news_items):
                         news_title = news_item.get("title", "")
@@ -5591,31 +5703,30 @@ def main():
                         height=68,
                     )
 
-                    st.markdown(
-                        "<div class='is-sub'>기사 가져오기</div>",
-                        unsafe_allow_html=True,
-                    )
+                    with st.expander(
+                        "기사 링크 · 원문 (자동 채우기가 넣어 줘요. 직접 넣을 때만 여세요)",
+                        expanded=not str(st.session_state.get(f"is{i}c", "")).strip(),
+                    ):
+                        l1, l2 = st.columns([5, 1.4], vertical_alignment="bottom")
 
-                    l1, l2 = st.columns([5, 1.4], vertical_alignment="bottom")
+                        l1.text_input(
+                            "기사 링크",
+                            key=f"is{i}link",
+                            placeholder="https://...",
+                        )
 
-                    l1.text_input(
-                        "기사 링크",
-                        key=f"is{i}link",
-                        placeholder="https://...",
-                    )
+                        l2.button(
+                            "기사 불러오기",
+                            key=f"is{i}fetch",
+                            on_click=load_article,
+                            args=(i,),
+                        )
 
-                    l2.button(
-                        "기사 불러오기",
-                        key=f"is{i}fetch",
-                        on_click=load_article,
-                        args=(i,),
-                    )
-
-                    st.text_area(
-                        "기사 내용 (링크로 불러오거나 직접 붙여넣기)",
-                        key=f"is{i}src",
-                        height=110,
-                    )
+                        st.text_area(
+                            "기사 내용 (링크로 불러오거나 직접 붙여넣기)",
+                            key=f"is{i}src",
+                            height=110,
+                        )
 
                     st.markdown(
                         "<div class='is-sub'>시황글에 들어갈 내용</div>",

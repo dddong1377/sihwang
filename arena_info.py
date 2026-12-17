@@ -239,24 +239,6 @@ def _recent(items, count=3):
     return out
 
 
-def fetch_disclosures(symbol):
-    code = code_of(symbol)
-
-    for loader in (
-        lambda: _json_list(f"https://m.stock.naver.com/api/stock/{code}/disclosure", {"page": 1, "pageSize": 5}, "disclosure", code),
-        lambda: _html_list("news_notice.naver", code),
-    ):
-        try:
-            items = _recent(loader())
-
-            if items:
-                return items
-        except Exception:
-            continue
-
-    return []
-
-
 def fetch_news(symbol):
     code = code_of(symbol)
 

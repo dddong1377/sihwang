@@ -35,16 +35,6 @@ def plan(names, seed, mode="lose"):
     return {"lanes": lanes, "loser": loser, "winner": winner, "mode": mode}
 
 
-def loser_of(names, seed):
-    return plan(names, seed)["loser"]
-
-
-def winner_of(names, seed):
-    """우승 동점자 중 상품 받을 한 명. 꼴찌 레이스와 값이 겹치지 않게 시드를 따로 써요."""
-
-    return plan(names, "win|" + str(seed), "win")["winner"]
-
-
 _HTML = """
 <style>
   html,body{margin:0;background:transparent;font-family:'Pretendard','Malgun Gothic','Apple SD Gothic Neo',sans-serif}

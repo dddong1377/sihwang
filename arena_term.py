@@ -456,14 +456,6 @@ def grid_html(state):
                    '<div class="tm-note">시세는 업비트 원화 마켓과 무료 공개 데이터예요. 보조지표(RVOL·RSI)는 1분봉으로 계산해요. 투자 권유가 아니에요.</div>')
 
 
-def body_html(state):
-    """테스트용: 화면 전체를 한 번에 만든 HTML (차트 제외)."""
-
-    _context(state, append=True)
-
-    return top_html(state) + rank_html(state) + grid_html(state)
-
-
 # ---------------------------------------------------------------- 조각(fragment): 차트는 빠르게, 나머지는 느리게
 
 def _chart_frag():

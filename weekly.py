@@ -972,10 +972,6 @@ def pct_text(value):
     return "-" if value is None else f"{value:+.2f}%"
 
 
-def mover_source_name(week):
-    return "네이버 금융" if "네이버" in str(week.get("mover_source", "")) else "토스증권"  # 진행 창 안내용
-
-
 def mover_fact(label, item, pct, index, week):
     if week.get("mover_basis") == "toss":
         return (
@@ -1391,24 +1387,6 @@ def cal_country(value):
     return value.upper() if value else "국가 미표기"
 
 
-def cal_kst_hhmm(value):
-    value = str(value or "").strip()
-
-    if not value:
-        return ""
-
-    try:
-        dt = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-        if dt.tzinfo:
-            dt = dt.astimezone(KST)
-
-        return dt.strftime("%H:%M")
-
-    except ValueError:
-        return ""
-
-
 def calendar_event_row(event):
     """캘린더 원본 이벤트 → 표시용 한 행. 캘린더에 있는 값만 사용합니다."""
 
@@ -1760,26 +1738,6 @@ def movers_table_md(rows, show_note=True):
             f"| {rank} | **{table_cell(item['name'])}** | **{pct:+.2f}%** "
             f"| {table_cell(item['theme']) or '-'} |"
         )
-
-        if show_note:
-            row += f" {table_cell(cut(item['reason'], 40)) or '-'} |"
-
-        lines.append(row)
-
-    return "\n".join(lines)
-
-
-def watch_table_md(rows, show_note=True):
-    if not rows:
-        return "- 붙여넣은 글에서 읽을 수 있는 주목 종목이 없습니다."
-
-    if show_note:
-        lines = ["| 순위 | 종목 | 비고(장전 시황 기준) |", "|---:|---|---|"]
-    else:
-        lines = ["| 순위 | 종목 |", "|---:|---|"]
-
-    for rank, item in enumerate(rows, start=1):
-        row = f"| {rank} | **{table_cell(item['name'])}** |"
 
         if show_note:
             row += f" {table_cell(cut(item['reason'], 40)) or '-'} |"

@@ -170,33 +170,3 @@ html body .stApp [data-testid="stBaseButton-secondary"],html body .stApp [data-t
 .ar-fx .r span{{overflow-wrap:anywhere}}
 .ar-fx .r i{{font-style:normal;font-weight:800;color:#fff}}
 """
-
-
-def fix_cards(rows):
-    """관리자 '종가 비교' 결과를 휴대폰용 카드로. rows 는 arena_fix 가 만든 dict 목록."""
-
-    import html
-
-    def e(value):
-        return html.escape(str(value if value is not None else ""))
-
-    out = []
-
-    for row in rows:
-        diff = str(row.get("대조", "-"))
-        klass = "ok" if diff == "일치" else "bad" if diff != "-" else ""
-        flag = f'<span class="{klass}">{e(diff)}</span>' if klass else ""
-        official = e(row.get("공식(앱 기준)", ""))
-        out.append(
-            '<div class="ar-fx"><div class="h"><span><em>대결 %s</em>%s</span>%s</div>'
-            '<div class="r"><b>토스</b><span>%s</span><i>%s</i></div>'
-            '<div class="r"><b>네이버</b><span>%s</span><i>%s</i></div>'
-            '%s</div>' % (
-                e(row.get("대결")), e(row.get("종목")), flag,
-                e(row.get("토스 종가")), e(row.get("토스 등락률")),
-                e(row.get("네이버 종가")), e(row.get("네이버 등락률")),
-                f'<div class="r"><b>공식</b><span>{official}</span><i></i></div>' if official and not official.startswith("-") else "",
-            )
-        )
-
-    return '<div class="ar-fxl">' + "".join(out) + "</div>"
