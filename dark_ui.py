@@ -37,6 +37,11 @@ header[data-testid="stHeader"] {{ background: {BG} !important; border-bottom: 1p
 .stApp [data-testid="stToggle"] *, .stApp [data-testid="stCheckbox"] * {{ color: {TEXT} !important; opacity: 1 !important; }}
 .stApp [data-testid="stTooltipIcon"] svg, .stApp [data-testid="stTooltipHoverTarget"] svg {{ fill: {SUB} !important; color: {SUB} !important; }}
 
+/* 상승(빨강)·하락(파랑) 색은 위의 일괄 밝은 글씨 규칙보다 우선 */
+.stApp .mk-up, .stApp .mk-up * {{ color: #FF6B6B !important; }}
+.stApp .mk-down, .stApp .mk-down * {{ color: #6EA8FF !important; }}
+.stApp .mk-flat {{ color: {SUB} !important; }}
+
 /* 날짜·팝오버·작은 버튼 */
 .stApp [data-testid="stDateInput"] *, .stApp [data-testid="stTimeInput"] * {{ background-color: {ALT} !important; color: {TEXT} !important; -webkit-text-fill-color: {TEXT} !important; border-color: {LINE} !important; }}
 .stApp [data-testid="stDateInput"] [data-testid="stWidgetLabel"], .stApp [data-testid="stDateInput"] [data-testid="stWidgetLabel"] * {{ background-color: transparent !important; }}

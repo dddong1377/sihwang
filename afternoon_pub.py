@@ -5375,6 +5375,8 @@ def render_stock_section(
     ):
         col.caption(text)
 
+    pct_css = []
+
     for stock in stocks:
         a, b, c, d = st.columns(
             widths,
@@ -5411,6 +5413,17 @@ def render_stock_section(
 
         if edited_pct is not None:
             stock["pct"] = edited_pct
+
+        pct_color = (
+            "#FF6B6B" if (stock["pct"] or 0) > 0
+            else "#6EA8FF" if (stock["pct"] or 0) < 0
+            else "#F2F4F7"
+        )
+        pct_css.append(
+            f'.stApp .st-key-{prefix}_pct_{key_tag}_{stock["symbol"]} input'
+            f'{{color:{pct_color} !important;'
+            f'-webkit-text-fill-color:{pct_color} !important;font-weight:700 !important;}}'
+        )
 
         text_col, info_col = d.columns([7, 1], vertical_alignment="center")
 
@@ -5456,6 +5469,12 @@ def render_stock_section(
             value=stock["theme"],
             key=f"{prefix}_theme_{key_tag}_{stock['symbol']}",
             label_visibility="collapsed",
+        )
+
+    if pct_css:
+        st.markdown(
+            "<style>" + "".join(pct_css) + "</style>",
+            unsafe_allow_html=True,
         )
 
 
@@ -6445,7 +6464,7 @@ def index_card_html(label, status, price, pct, unit="", selected=False):
     return (
         f"<div class='mk-card{' sel' if selected else ''}'>"
         f"<div class='mk-name'><b>{html.escape(label)}</b>{html.escape(status)}</div>"
-        f"<div class='mk-price'>{price_text}</div>"
+        f"<div class='mk-price {cls}'>{price_text}</div>"
         f"<div class='mk-chg {cls}'>{chg_text}</div>"
         "</div>"
     )
