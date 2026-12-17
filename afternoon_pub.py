@@ -4670,6 +4670,99 @@ def _issue_direction(text):
     return "➖"
 
 
+def _fill_issue_from_item(i, item):
+    """뉴스 1건으로 이슈 i번 칸(제목·링크·본문·핵심 정리·종목·방향)을 채웁니다."""
+
+    state = st.session_state
+
+    for suffix in ("link", "src", "c", "s", "note"):
+        state[f"is{i}{suffix}"] = ""
+
+    use_toss_news_for_issue(i, item)
+
+    if state.get(f"is{i}link", "").strip():
+        load_article(i)
+
+    if not state.get(f"is{i}src", "").strip():
+        state[f"is{i}src"] = f"{item.get('title', '')}\n\n{item.get('summary', '')}".strip()
+
+    summarize_issue(i)
+
+    state[f"is{i}m"] = _issue_direction(
+        f"{item.get('title', '')} {item.get('summary', '')}"
+    )
+
+    tried = state.setdefault(f"is{i}_tried", [])
+    tried.append(clean_title(item.get("title", "")))
+
+
+def refill_one_issue(i):
+    """이 칸만 다른 토스 주요 뉴스로 다시 채웁니다. 다른 칸과 겹치거나 이미 써 본 기사는 건너뜁니다."""
+
+    state = st.session_state
+
+    try:
+        items = fetch_toss_dashboard_news("ALL_HIGHLIGHT", limit=30)
+
+        if len(items) < 5:
+            items = items + fetch_toss_dashboard_news("HOT", limit=30)
+
+    except Exception as error:
+        state[f"is{i}_pick_note"] = f"뉴스 수집 실패: {error}"
+        return
+
+    banned = list(state.get(f"is{i}_tried", []))
+    banned_tokens = [issue_tokens(x) for x in banned]
+
+    for j in (1, 2, 3):
+        title = str(state.get(f"is{j}t", "")).strip()
+
+        if title and title not in DEFAULT_ISSUE_TITLES:
+            banned_tokens.append(issue_tokens(title))
+
+    for item in items:
+        title = clean_title(item.get("title", ""))
+        tokens = issue_tokens(title)
+
+        if not title or not (item.get("url") or item.get("summary") or item.get("news_id")):
+            continue
+
+        if title in banned or any(len(tokens & other) >= 2 for other in banned_tokens):
+            continue
+
+        _fill_issue_from_item(i, item)
+        state[f"is{i}_pick_note"] = f"이슈 {i}번을 다른 기사로 바꿨어요: {title}"
+        return
+
+    state[f"is{i}_pick_note"] = "더 쓸 만한 새 뉴스가 없어요. 아래 '뉴스 목록에서 고르기'나 직접 입력을 써 주세요."
+
+
+def load_issue_pick_list():
+    """이슈 칸의 '뉴스 목록에서 고르기'용 후보를 불러옵니다 (세 칸이 함께 씁니다)."""
+
+    state = st.session_state
+
+    try:
+        state["issue_pick_items"] = fetch_toss_dashboard_news("ALL_HIGHLIGHT", limit=15)
+        state["issue_pick_error"] = ""
+
+    except Exception as error:
+        state["issue_pick_items"] = []
+        state["issue_pick_error"] = str(error)
+
+
+def pick_issue_news(i, idx):
+    """목록에서 고른 기사로 이슈 i번 칸을 채웁니다."""
+
+    items = st.session_state.get("issue_pick_items") or []
+
+    if 0 <= idx < len(items):
+        _fill_issue_from_item(i, items[idx])
+        st.session_state[f"is{i}_pick_note"] = (
+            f"이슈 {i}번을 고른 기사로 채웠어요: {clean_title(items[idx].get('title', ''))}"
+        )
+
+
 def autofill_issues():
     """[이슈 자동 채우기] 토스 주요 뉴스에서 서로 다른 주제 3건을 골라
     제목·링크·기사 본문·핵심 정리·관련 종목·방향까지 이슈 1~3에 한 번에 넣습니다.
@@ -4727,22 +4820,7 @@ def autofill_issues():
 
     with st.spinner("이슈 자동 채우는 중... (기사 본문을 읽고 요약합니다)"):
         for i, item in zip(slots, picked):
-            for suffix in ("link", "src", "c", "s", "note"):
-                state[f"is{i}{suffix}"] = ""
-
-            use_toss_news_for_issue(i, item)
-
-            if state.get(f"is{i}link", "").strip():
-                load_article(i)
-
-            if not state.get(f"is{i}src", "").strip():
-                state[f"is{i}src"] = f"{item.get('title', '')}\n\n{item.get('summary', '')}".strip()
-
-            summarize_issue(i)
-
-            state[f"is{i}m"] = _issue_direction(
-                f"{item.get('title', '')} {item.get('summary', '')}"
-            )
+            _fill_issue_from_item(i, item)
             filled.append(i)
 
     state["issue_auto_note"] = (
@@ -6002,6 +6080,58 @@ def main():
                         "<span>제목 · 기사 · 요약 · 체크</span></div>",
                         unsafe_allow_html=True,
                     )
+
+                    pk1, pk2, pk3 = st.columns([2.2, 2.2, 4], vertical_alignment="center")
+
+                    pk1.button(
+                        "이 칸만 다른 기사로",
+                        icon=":material/autorenew:",
+                        key=f"is{i}_refill_btn",
+                        on_click=refill_one_issue,
+                        args=(i,),
+                        use_container_width=True,
+                        help="다른 칸은 그대로 두고 이 이슈만 다른 토스 주요 뉴스로 다시 채웁니다.",
+                    )
+
+                    with pk2.popover(
+                        "뉴스 목록에서 고르기",
+                        icon=":material/list:",
+                        use_container_width=True,
+                    ):
+                        st.button(
+                            "목록 불러오기 / 새로고침",
+                            key=f"is{i}_pick_load",
+                            on_click=load_issue_pick_list,
+                        )
+
+                        if st.session_state.get("issue_pick_error"):
+                            st.error(st.session_state["issue_pick_error"])
+
+                        pick_items = st.session_state.get("issue_pick_items") or []
+
+                        if not pick_items:
+                            st.caption("[목록 불러오기]를 누르면 토스 주요 뉴스가 나옵니다.")
+
+                        for idx, pick in enumerate(pick_items[:12]):
+                            p1, p2 = st.columns([6, 1.4], vertical_alignment="center")
+                            p1.markdown(f"**{idx + 1}.** {clean_title(pick.get('title', ''))}")
+
+                            if pick.get("source") or pick.get("published"):
+                                p1.caption(
+                                    " · ".join(
+                                        x for x in (pick.get("source"), pick.get("published")) if x
+                                    )
+                                )
+
+                            p2.button(
+                                "선택",
+                                key=f"is{i}_pick_{idx}",
+                                on_click=pick_issue_news,
+                                args=(i, idx),
+                            )
+
+                    if st.session_state.get(f"is{i}_pick_note"):
+                        pk3.caption(st.session_state[f"is{i}_pick_note"])
 
                     a, b, c = st.columns([1, 3, 3])
 
