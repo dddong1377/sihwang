@@ -743,7 +743,6 @@ def event_cards_panel(key="evt"):
     with st.expander("🎟️ 이벤트·공지 카드 추가 (이미지를 넣으면 720×960에 맞춰 줘요)", expanded=False):
         st.caption(
             "여백 없이: 가로 720(세로형은 세로 960)에 맞추고 나머지는 비율대로 정해져 위·아래·옆 여백이 없어요. "
-            "무료 AI 세로형 재구성: Cloudflare 무료 AI가 요소를 세로 구도로 다시 배치해요(실험, 글자가 깨질 수 있음). "
             "무료 AI 이어 그리기: Cloudflare 무료 한도로 원본은 그대로 두고 남는 곳만 이어 그려요(CLOUDFLARE_ACCOUNT_ID·CLOUDFLARE_API_TOKEN 필요, 품질 낮을 수 있음). "
             "AI 세로형 재구성: 이미지를 세로 카드에 맞게 다시 배치해 720×960으로 만들어요(원본과 달라질 수 있어 확인 필요). "
             "AI 이어 그리기: 원본은 그대로 두고 남는 곳만 AI가 그림을 이어 그려 720×960을 꽉 채워요(GEMINI_API_KEY 필요). "
@@ -753,7 +752,7 @@ def event_cards_panel(key="evt"):
 
         bg_mode = st.radio(
             "맞추는 방식",
-            ["여백 없이", CF_RECOMPOSE_MODE, CF_MODE, RECOMPOSE_MODE, AI_MODE, "흐린 배경", "흰색", "검정"],
+            ["여백 없이", CF_MODE, RECOMPOSE_MODE, AI_MODE, "흐린 배경", "흰색", "검정"],
             horizontal=True,
             key=f"{key}_bg",
         )
