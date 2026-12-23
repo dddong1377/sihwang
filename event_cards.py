@@ -259,8 +259,10 @@ def ai_extend(data, width=CARD_W, height=CARD_H):
 
 CF_MODE = "무료 AI 이어 그리기 (Cloudflare · 품질 낮을 수 있음)"
 CF_PROMPT = (
-    "seamless continuation of the same illustration, same background colors, gradients and lighting, "
-    "the person's clothes and body continue naturally, clean, high quality, no text, no letters, no logo"
+    "This image is a banner placed on a taller canvas. Fill ONLY the flat gray areas above and below by "
+    "naturally extending the banner's own artwork: continue the background colors, gradients and lighting, "
+    "and continue the person's body and clothes downward in the same style. Do not change, move or crop the "
+    "banner itself. Do not add any text, letters, numbers, logos or new objects. No gray should remain."
 )
 CF_NEGATIVE = "text, letters, watermark, logo, border, frame, blurry, deformed, extra people, seams"
 
@@ -301,43 +303,44 @@ def cf_extend(data, width=CARD_W, height=CARD_H):
         flat.save(out, "PNG")
         return out.getvalue(), "이미 720×960 비율이라 그대로 썼어요"
 
-    # 모델 작업 해상도(작게): 512×688
-    ww, hh = 512, 688
+    # 입력 이미지는 512×512보다 작아야 해서 3:4 작업 캔버스(384×512)에 회색 여백과 함께 넣음
+    ww, hh = 384, 512
     k = ww / width
     work = Image.new("RGB", (ww, hh), (128, 128, 128))
     work.paste(flat.resize((max(1, round(new_w * k)), max(1, round(new_h * k))), Image.LANCZOS),
                (round(left * k), round(top * k)))
 
-    mask = Image.new("L", (ww, hh), 255)  # 흰색 = 새로 그릴 곳
-    mask.paste(0, (round(left * k) + 2, round(top * k) + 2,
-                   round((left + new_w) * k) - 2, round((top + new_h) * k) - 2))
+    buf = io.BytesIO()
+    work.save(buf, "PNG")
 
-    def png_bytes(im):
-        buf = io.BytesIO()
-        im.save(buf, "PNG")
-        return list(buf.getvalue())
-
+    model = _secret("CLOUDFLARE_IMAGE_MODEL") or "@cf/black-forest-labs/flux-2-klein-9b"
     response = requests.post(
-        f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/runwayml/stable-diffusion-v1-5-inpainting",
+        f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}",
         headers={"Authorization": f"Bearer {token}"},
-        json={
-            "prompt": CF_PROMPT,
-            "negative_prompt": CF_NEGATIVE,
-            "image": png_bytes(work),
-            "mask": png_bytes(mask),
-            "width": ww,
-            "height": hh,
-            "num_steps": 20,
-            "strength": 1,
-            "guidance": 7.5,
-        },
-        timeout=90,
+        files={"input_image_0": ("input.png", buf.getvalue(), "image/png")},
+        data={"prompt": CF_PROMPT, "width": "576", "height": "768"},
+        timeout=120,
     )
 
-    if response.status_code != 200 or not response.headers.get("content-type", "").startswith("image"):
+    if response.status_code != 200:
         raise RuntimeError(f"Cloudflare 응답 오류 {response.status_code}: {response.text[:200]}")
 
-    generated = Image.open(io.BytesIO(response.content)).convert("RGB").resize((width, height), Image.LANCZOS)
+    if response.headers.get("content-type", "").startswith("image"):
+        raw = response.content
+    else:
+        try:
+            body = response.json()
+            b64 = (body.get("result") or body).get("image")
+            raw = base64.b64decode(b64)
+        except Exception:
+            raise RuntimeError(f"Cloudflare 응답을 해석하지 못했어요: {response.text[:200]}")
+
+    generated = Image.open(io.BytesIO(raw)).convert("RGB")
+
+    if abs(generated.width / generated.height - width / height) > 0.03:
+        raise RuntimeError(f"결과 비율({generated.width}×{generated.height})이 카드와 달라 쓰지 않았어요.")
+
+    generated = generated.resize((width, height), Image.LANCZOS)
     generated.paste(flat, (left, top))
 
     out = io.BytesIO()
@@ -345,7 +348,7 @@ def cf_extend(data, width=CARD_W, height=CARD_H):
 
     return out.getvalue(), (
         f"원본 {src_w}×{src_h} → {new_w}×{new_h}로 가운데에 그대로 두고 나머지를 "
-        "Cloudflare 무료 AI(SD 1.5)가 이어 그림 · 품질이 낮을 수 있어 확인 필요"
+        "Cloudflare 무료 AI(FLUX.2 klein)가 이어 그림 · 이음새·품질은 직접 확인 필요"
     )
 
 
