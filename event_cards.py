@@ -272,8 +272,14 @@ def cf_extend(data, width=CARD_W, height=CARD_H):
     account = _secret("CLOUDFLARE_ACCOUNT_ID")
     token = _secret("CLOUDFLARE_API_TOKEN")
 
-    if not account or not token:
-        raise RuntimeError("Secrets에 CLOUDFLARE_ACCOUNT_ID와 CLOUDFLARE_API_TOKEN이 필요해요.")
+    missing = [n for n, v in (("CLOUDFLARE_ACCOUNT_ID", account), ("CLOUDFLARE_API_TOKEN", token)) if not v]
+
+    if missing:
+        raise RuntimeError(
+            "Secrets에서 못 찾은 항목: " + ", ".join(missing) + ". "
+            "이름 철자, 값이 \"따옴표\"로 감싸졌는지, [제목] 줄 아래가 아닌 맨 위쪽에 넣었는지, "
+            "Save 뒤 앱이 다시 시작됐는지 확인해 주세요."
+        )
 
     img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
 
@@ -423,12 +429,32 @@ def _compact(png_bytes):
 # ---------------------------------------------------------------
 
 def _secret(key):
+    """Secrets에서 값을 찾습니다. 최상위 → [표 제목] 안쪽 → 대소문자 무시 → 환경변수 순서."""
+
+    def find(mapping, depth=0):
+        try:
+            for k in list(mapping.keys()):
+                if str(k).strip().upper() == key.upper():
+                    return mapping[k]
+            if depth < 3:
+                for k in list(mapping.keys()):
+                    v = mapping[k]
+                    if hasattr(v, "keys"):
+                        got = find(v, depth + 1)
+                        if got:
+                            return got
+        except Exception:
+            pass
+        return None
+
+    value = None
+
     try:
-        value = st.secrets.get(key)
+        value = find(st.secrets)
     except Exception:
         value = None
 
-    return str(value or os.getenv(key, "")).strip()
+    return str(value or os.getenv(key, "")).strip().strip('"').strip("'")
 
 
 def _gist_ready():
