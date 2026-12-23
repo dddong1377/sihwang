@@ -829,10 +829,9 @@ def _download(url):
 # 4. 화면
 # ---------------------------------------------------------------
 
-def event_cards_panel(key="evt"):
-    """카드 이미지 만들기 위에 놓는 패널. 카드 이미지 ZIP에 함께 넣을 목록을 돌려줍니다.
-
-    돌려주는 값: [{"name": 파일명, "data_url": "data:image/..;base64,.."}, ...]"""
+@st.fragment
+def _panel_ui(key):
+    """패널 화면. 독립된 구역(fragment)이라, 이 안에서 버튼·선택을 눌러도 바깥 화면(시세 갱신 등)을 다시 실행하지 않고 바로 처리돼요."""
 
     with st.expander("🎟️ 이벤트·공지 카드 추가 (이미지를 넣으면 720×960에 맞춰 줘요)", expanded=False):
         st.caption(
@@ -1006,8 +1005,10 @@ def event_cards_panel(key="evt"):
 
                 if use and item_id not in selected:
                     selected.append(item_id)
+                    st.rerun()  # 바깥 카드 이미지 ZIP에도 바로 반영
                 elif not use and item_id in selected:
                     selected.remove(item_id)
+                    st.rerun()
 
                 if b3.button("삭제", key=f"{key}_del_{item_id}"):
                     _delete_item(item_id)
@@ -1048,6 +1049,16 @@ def event_cards_panel(key="evt"):
         if selected:
             st.info(f"카드 이미지 ZIP에 이벤트 카드 {len(selected)}장이 함께 들어가요. (목록 탭에서 바꿀 수 있어요)")
 
+
+
+def event_cards_panel(key="evt"):
+    """카드 이미지 만들기 위에 놓는 패널. 카드 이미지 ZIP에 함께 넣을 목록을 돌려줍니다.
+
+    돌려주는 값: [{"name": 파일명, "data_url": "data:image/..;base64,.."}, ...]"""
+
+    _panel_ui(key)
+
+    items = _items()
     extras = []
 
     for n, item_id in enumerate(st.session_state.get(f"{key}_sel", []), start=1):
