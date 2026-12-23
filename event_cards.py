@@ -881,24 +881,35 @@ def event_cards_panel(key="evt"):
                 key=f"{key}_up_{st.session_state.get(f'{key}_upn', 0)}",
             )
 
-            for file in files or []:
-                data = file.getvalue()
-                marker = f"{key}_done_{hashlib.sha1(data).hexdigest()[:8]}_{bg_mode}"
+            busy = bool(st.session_state.get(f"{key}_busy"))
+            n_files = len(files or [])
 
-                if marker in st.session_state:
-                    continue
+            go = st.button(
+                f"카드 만들기 ({n_files}장)" if n_files else "카드 만들기 (이미지를 먼저 올려 주세요)",
+                key=f"{key}_go",
+                type="primary",
+                disabled=(n_files == 0 or busy),
+                help="올린 이미지를 위에서 고른 '맞추는 방식'으로 720×960 카드로 만들어 저장 목록에 넣어요.",
+            )
 
-                if not st.session_state.get(f"{key}_busy"):
-                    st.session_state[f"{key}_msgs"] = []  # 새 작업을 시작하면 지난 안내는 지웁니다
+            if go:
+                st.session_state[f"{key}_msgs"] = []  # 지난 안내는 지웁니다
 
-                job_id = _start_job(data, bg_mode)
-                st.session_state[marker] = job_id
-                st.session_state.setdefault(f"{key}_markers", []).append(marker)
-                st.session_state.setdefault(f"{key}_jobs", []).append({
-                    "id": job_id, "file": file.name, "name": os.path.splitext(file.name)[0],
-                    "data": data, "mode": bg_mode,
-                })
-                st.session_state[f"{key}_busy"] = True
+                for file in files or []:
+                    data = file.getvalue()
+                    marker = f"{key}_done_{hashlib.sha1(data).hexdigest()[:8]}_{bg_mode}"
+
+                    if marker in st.session_state:
+                        continue
+
+                    job_id = _start_job(data, bg_mode)
+                    st.session_state[marker] = job_id
+                    st.session_state.setdefault(f"{key}_markers", []).append(marker)
+                    st.session_state.setdefault(f"{key}_jobs", []).append({
+                        "id": job_id, "file": file.name, "name": os.path.splitext(file.name)[0],
+                        "data": data, "mode": bg_mode,
+                    })
+                    st.session_state[f"{key}_busy"] = True
 
             if st.session_state.get(f"{key}_jobs") or st.session_state.get(f"{key}_msgs"):
                 if any(_JOBS.get(j["id"], {}).get("status") == "running" for j in st.session_state.get(f"{key}_jobs", [])):
