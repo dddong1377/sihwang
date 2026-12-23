@@ -116,6 +116,74 @@ AI_PROMPT = (
 )
 
 
+RECOMPOSE_MODE = "AI로 세로형 재구성 (720×960)"
+RECOMPOSE_PROMPT = (
+    "Re-layout this horizontal event banner into a VERTICAL poster with a 3:4 aspect ratio (portrait), "
+    "filling the whole frame with no empty margins. Keep EVERY element of the original: every piece of text "
+    "exactly as written (same Korean characters, numbers, dates and small legal notice text, nothing added, "
+    "nothing removed, nothing misspelled), the same person with the same face and outfit, all badges, icons, "
+    "gift box, coins, vouchers, buttons and decorations, and the same colors and visual style. "
+    "Rearrange and resize them so they fit a portrait layout (for example title and text on top, person in the "
+    "middle, benefit badges at the bottom). Do not invent new text or new objects."
+)
+
+
+def ai_recompose(data, width=CARD_W, height=CARD_H):
+    """원본 이미지를 AI가 세로형(3:4)으로 다시 배치해 720×960으로 만듭니다. → (PNG 바이트, 설명)
+
+    ※ 새로 그려지는 방식이라 글자·인물이 원본과 달라질 수 있어 결과를 꼭 확인해야 합니다."""
+
+    key = _secret("GEMINI_API_KEY") or _secret("GOOGLE_API_KEY")
+
+    if not key:
+        raise RuntimeError("Secrets에 GEMINI_API_KEY가 없어요.")
+
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+
+    if getattr(img, "is_animated", False):
+        img.seek(0)
+
+    img = img.convert("RGB")
+
+    from google import genai
+    from google.genai import types
+
+    model = _secret("GEMINI_IMAGE_MODEL") or "gemini-2.5-flash-image"
+    client = genai.Client(api_key=key)
+    response = client.models.generate_content(
+        model=model,
+        contents=[RECOMPOSE_PROMPT, img],
+        config=types.GenerateContentConfig(
+            response_modalities=["IMAGE", "TEXT"],
+            image_config=types.ImageConfig(aspect_ratio="3:4"),
+        ),
+    )
+
+    generated = None
+
+    for cand in getattr(response, "candidates", None) or []:
+        for part in getattr(getattr(cand, "content", None), "parts", None) or []:
+            inline = getattr(part, "inline_data", None)
+
+            if inline is not None and getattr(inline, "data", None):
+                generated = Image.open(io.BytesIO(inline.data)).convert("RGB")
+                break
+
+        if generated is not None:
+            break
+
+    if generated is None:
+        raise RuntimeError("AI가 이미지를 돌려주지 않았어요. 다시 시도해 주세요.")
+
+    if abs(generated.width / generated.height - width / height) > 0.03:
+        raise RuntimeError(f"AI 결과 비율({generated.width}×{generated.height})이 3:4가 아니라 쓰지 않았어요.")
+
+    out = io.BytesIO()
+    generated.resize((width, height), Image.LANCZOS).save(out, "PNG")
+
+    return out.getvalue(), f"AI({model})가 세로형으로 다시 배치 · 글자·그림이 원본과 다를 수 있으니 꼭 확인하세요"
+
+
 def ai_extend(data, width=CARD_W, height=CARD_H):
     """원본은 한 픽셀도 바꾸지 않고, 남는 위아래(또는 좌우)만 AI가 그림을 이어 그려 720×960을 채웁니다.
     → (카드 PNG 바이트, 설명)"""
@@ -187,6 +255,149 @@ def ai_extend(data, width=CARD_W, height=CARD_H):
         f"원본 {src_w}×{src_h} → {new_w}×{new_h}로 가운데에 그대로 두고, "
         f"나머지를 AI({model})가 이어 그려 720×960으로 맞춤"
     )
+
+
+CF_MODE = "무료 AI 이어 그리기 (Cloudflare · 품질 낮을 수 있음)"
+CF_PROMPT = (
+    "seamless continuation of the same illustration, same background colors, gradients and lighting, "
+    "the person's clothes and body continue naturally, clean, high quality, no text, no letters, no logo"
+)
+CF_NEGATIVE = "text, letters, watermark, logo, border, frame, blurry, deformed, extra people, seams"
+
+
+def cf_extend(data, width=CARD_W, height=CARD_H):
+    """Cloudflare Workers AI(무료 한도)의 인페인팅 모델로 남는 위아래를 이어 그립니다.
+    원본은 그대로 가운데에 두고, 생성 뒤 원본 픽셀을 다시 덮어씁니다. → (PNG 바이트, 설명)"""
+
+    account = _secret("CLOUDFLARE_ACCOUNT_ID")
+    token = _secret("CLOUDFLARE_API_TOKEN")
+
+    if not account or not token:
+        raise RuntimeError("Secrets에 CLOUDFLARE_ACCOUNT_ID와 CLOUDFLARE_API_TOKEN이 필요해요.")
+
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+
+    if getattr(img, "is_animated", False):
+        img.seek(0)
+
+    img = img.convert("RGBA")
+    src_w, src_h = img.size
+    scale = min(width / src_w, height / src_h)
+    new_w, new_h = max(1, min(width, round(src_w * scale))), max(1, min(height, round(src_h * scale)))
+    left, top = (width - new_w) // 2, (height - new_h) // 2
+
+    big = img.resize((new_w, new_h), Image.LANCZOS)
+    flat = Image.new("RGB", (new_w, new_h), (255, 255, 255))
+    flat.paste(big, (0, 0), big)
+
+    if new_w == width and new_h == height:
+        out = io.BytesIO()
+        flat.save(out, "PNG")
+        return out.getvalue(), "이미 720×960 비율이라 그대로 썼어요"
+
+    # 모델 작업 해상도(작게): 512×688
+    ww, hh = 512, 688
+    k = ww / width
+    work = Image.new("RGB", (ww, hh), (128, 128, 128))
+    work.paste(flat.resize((max(1, round(new_w * k)), max(1, round(new_h * k))), Image.LANCZOS),
+               (round(left * k), round(top * k)))
+
+    mask = Image.new("L", (ww, hh), 255)  # 흰색 = 새로 그릴 곳
+    mask.paste(0, (round(left * k) + 2, round(top * k) + 2,
+                   round((left + new_w) * k) - 2, round((top + new_h) * k) - 2))
+
+    def png_bytes(im):
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        return list(buf.getvalue())
+
+    response = requests.post(
+        f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/runwayml/stable-diffusion-v1-5-inpainting",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "prompt": CF_PROMPT,
+            "negative_prompt": CF_NEGATIVE,
+            "image": png_bytes(work),
+            "mask": png_bytes(mask),
+            "width": ww,
+            "height": hh,
+            "num_steps": 20,
+            "strength": 1,
+            "guidance": 7.5,
+        },
+        timeout=90,
+    )
+
+    if response.status_code != 200 or not response.headers.get("content-type", "").startswith("image"):
+        raise RuntimeError(f"Cloudflare 응답 오류 {response.status_code}: {response.text[:200]}")
+
+    generated = Image.open(io.BytesIO(response.content)).convert("RGB").resize((width, height), Image.LANCZOS)
+    generated.paste(flat, (left, top))
+
+    out = io.BytesIO()
+    generated.save(out, "PNG")
+
+    return out.getvalue(), (
+        f"원본 {src_w}×{src_h} → {new_w}×{new_h}로 가운데에 그대로 두고 나머지를 "
+        "Cloudflare 무료 AI(SD 1.5)가 이어 그림 · 품질이 낮을 수 있어 확인 필요"
+    )
+
+
+def stack_items(item_ids, bg_mode="흰색"):
+    """저장된 카드 여러 장을 한 장의 720×960에 위아래로 쌓습니다. 원본은 그대로(비율 유지)."""
+
+    items = _items()
+    images = []
+
+    for item_id in item_ids:
+        im = Image.open(io.BytesIO(_item_bytes(items[item_id]))).convert("RGB")
+        images.append(im)
+
+    # 가로 720에 맞추고, 합친 높이가 960을 넘으면 전체를 같은 비율로 줄임
+    scaled = [im.resize((CARD_W, max(1, round(im.height * CARD_W / im.width))), Image.LANCZOS) for im in images]
+    total = sum(s.height for s in scaled)
+    gap_min = 12 * (len(scaled) + 1)
+
+    if total + gap_min > CARD_H:
+        k = (CARD_H - gap_min) / total
+        scaled = [s.resize((max(1, round(s.width * k)), max(1, round(s.height * k))), Image.LANCZOS) for s in scaled]
+        total = sum(s.height for s in scaled)
+
+    if bg_mode == "검정":
+        canvas = Image.new("RGB", (CARD_W, CARD_H), (0, 0, 0))
+    elif bg_mode == "흐린 배경":
+        base = ImageOps.fit(images[0], (CARD_W, CARD_H), Image.BILINEAR)
+        base = base.resize((CARD_W // 6, CARD_H // 6), Image.BILINEAR).filter(ImageFilter.GaussianBlur(3)).resize((CARD_W, CARD_H), Image.BICUBIC)
+        canvas = Image.blend(base, Image.new("RGB", (CARD_W, CARD_H), (0, 0, 0)), 0.35)
+    else:
+        canvas = Image.new("RGB", (CARD_W, CARD_H), (255, 255, 255))
+
+    gap = (CARD_H - total) // (len(scaled) + 1)
+    y = gap
+
+    for s in scaled:
+        canvas.paste(s, ((CARD_W - s.width) // 2, y))
+        y += s.height + gap
+
+    out = io.BytesIO()
+    canvas.save(out, "PNG")
+
+    return out.getvalue(), f"{len(scaled)}장을 한 카드에 위아래로 쌓음 (각 장 비율 그대로, 간격 {gap}px)"
+
+
+def add_stack(item_ids, bg_mode):
+    png, note = stack_items(item_ids, bg_mode)
+    blob, mime = _compact(png)
+    items = _items()
+    name = "합본_" + "+".join(items[i].get("name", i)[:8] for i in item_ids)
+    new_id = hashlib.sha1((",".join(item_ids) + bg_mode).encode()).hexdigest()[:10]
+
+    _save_item(new_id, {
+        "name": name, "created": time.time(), "mime": mime, "note": note,
+        "b64": base64.b64encode(blob).decode("ascii"),
+    })
+
+    return new_id, note
 
 
 def _compact(png_bytes):
@@ -335,8 +546,22 @@ def _items():
 def add_image(data, name, bg_mode):
     """이미지를 카드에 맞춰 목록에 저장하고 (id, 설명)을 돌려줍니다."""
 
-    if bg_mode == AI_MODE:
-        png, note = ai_extend(data)
+    if bg_mode == CF_MODE:
+        png, note = cf_extend(data)
+    elif bg_mode in (AI_MODE, RECOMPOSE_MODE):
+        try:
+            png, note = (ai_recompose if bg_mode == RECOMPOSE_MODE else ai_extend)(data)
+        except Exception as error:
+            text = str(error)
+
+            if any(w in text for w in ("RESOURCE_EXHAUSTED", "402", "429", "credits", "quota")):
+                raise RuntimeError(
+                    "Gemini 크레딧(또는 사용 한도)이 다 떨어졌어요. "
+                    "AI Studio(aistudio.google.com)에서 결제·충전을 하거나 다른 키를 Secrets의 GEMINI_API_KEY에 넣어 주세요. "
+                    "그동안은 '여백 없이'나 '흐린 배경'으로 만들 수 있어요."
+                ) from error
+
+            raise
     else:
         png, note = fit_to_card(data, bg_mode)
 
@@ -429,6 +654,8 @@ def event_cards_panel(key="evt"):
     with st.expander("🎟️ 이벤트·공지 카드 추가 (이미지를 넣으면 720×960에 맞춰 줘요)", expanded=False):
         st.caption(
             "여백 없이: 가로 720(세로형은 세로 960)에 맞추고 나머지는 비율대로 정해져 위·아래·옆 여백이 없어요. "
+            "무료 AI 이어 그리기: Cloudflare 무료 한도로 원본은 그대로 두고 남는 곳만 이어 그려요(CLOUDFLARE_ACCOUNT_ID·CLOUDFLARE_API_TOKEN 필요, 품질 낮을 수 있음). "
+            "AI 세로형 재구성: 이미지를 세로 카드에 맞게 다시 배치해 720×960으로 만들어요(원본과 달라질 수 있어 확인 필요). "
             "AI 이어 그리기: 원본은 그대로 두고 남는 곳만 AI가 그림을 이어 그려 720×960을 꽉 채워요(GEMINI_API_KEY 필요). "
             "흐린 배경·흰색·검정: 720×960 카드 크기를 고정하고 남는 곳만 채웁니다. "
             "어느 쪽이든 내용은 자르거나 바꾸지 않아요."
@@ -436,7 +663,7 @@ def event_cards_panel(key="evt"):
 
         bg_mode = st.radio(
             "맞추는 방식",
-            ["여백 없이", AI_MODE, "흐린 배경", "흰색", "검정"],
+            ["여백 없이", CF_MODE, RECOMPOSE_MODE, AI_MODE, "흐린 배경", "흰색", "검정"],
             horizontal=True,
             key=f"{key}_bg",
         )
@@ -554,6 +781,22 @@ def event_cards_panel(key="evt"):
                     if item_id in selected:
                         selected.remove(item_id)
                     st.rerun()
+
+            if len(order) >= 2:
+                st.markdown("**한 카드에 쌓기** (가로형 이벤트 2~3장을 720×960 한 장에)")
+                labels = {i: f"{items[i].get('name', i)} ({time.strftime('%m-%d', time.localtime(items[i].get('created', 0)))})" for i in order}
+                pick = st.multiselect("합칠 카드 (2~3장)", order, format_func=lambda i: labels[i],
+                                      max_selections=3, key=f"{key}_stack_pick")
+                stack_bg = st.radio("간격 색", ["흰색", "검정", "흐린 배경"], horizontal=True, key=f"{key}_stack_bg")
+
+                if st.button("합쳐서 저장", key=f"{key}_stack_btn", disabled=len(pick) < 2):
+                    try:
+                        new_id, note = add_stack(pick, stack_bg)
+                        st.session_state.setdefault(f"{key}_sel", []).append(new_id)
+                        st.success(f"합본을 저장했어요 · {note}")
+                        st.rerun()
+                    except Exception as error:
+                        st.error(f"합치기 실패: {str(error)[:150]}")
 
             if len(order) > 1:
                 buf = io.BytesIO()
