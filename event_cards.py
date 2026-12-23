@@ -9,6 +9,8 @@
 
 import base64
 import hashlib
+import threading
+import uuid
 import io
 import json
 import os
@@ -630,8 +632,8 @@ def _items():
     return st.session_state["evt_items"]
 
 
-def add_image(data, name, bg_mode):
-    """이미지를 카드에 맞춰 목록에 저장하고 (id, 설명)을 돌려줍니다."""
+def generate_card(data, bg_mode):
+    """이미지를 720×960 카드 PNG로 만듭니다(화면 요소를 쓰지 않아 백그라운드에서 돌릴 수 있어요). → (PNG 바이트, 설명)"""
 
     if bg_mode == CF_RECOMPOSE_MODE:
         png, note = cf_recompose(data)
@@ -654,6 +656,12 @@ def add_image(data, name, bg_mode):
     else:
         png, note = fit_to_card(data, bg_mode)
 
+    return png, note
+
+
+def store_card(data, name, bg_mode, png, note):
+    """만들어진 카드를 저장 목록에 넣습니다. → (id, 설명)"""
+
     blob, mime = _compact(png)
     item_id = hashlib.sha1(data + bg_mode.encode()).hexdigest()[:10]
 
@@ -666,6 +674,92 @@ def add_image(data, name, bg_mode):
     })
 
     return item_id, note
+
+
+def add_image(data, name, bg_mode):
+    """이미지를 카드에 맞춰 목록에 저장하고 (id, 설명)을 돌려줍니다."""
+
+    png, note = generate_card(data, bg_mode)
+    return store_card(data, name, bg_mode, png, note)
+
+
+# 오래 걸리는 AI 작업은 백그라운드 스레드에서 돌립니다. (화면이 자동으로 다시 그려져도 끊기지 않게)
+_JOBS = {}
+_JOB_LOCK = threading.Lock()
+
+
+def _start_job(data, bg_mode):
+    job_id = uuid.uuid4().hex[:10]
+    job = {"status": "running", "t0": time.time()}
+    _JOBS[job_id] = job
+
+    def run():
+        with _JOB_LOCK:  # 한 번에 하나씩 (무료 한도·속도 제한 보호)
+            try:
+                job["png"], job["note"] = generate_card(data, bg_mode)
+                job["status"] = "done"
+            except Exception as error:
+                job["err"] = str(error)[:200] or error.__class__.__name__
+                job["status"] = "error"
+
+    threading.Thread(target=run, daemon=True).start()
+
+    # 오래된 기록 정리
+    for old in [k for k, v in _JOBS.items() if time.time() - v["t0"] > 3600]:
+        _JOBS.pop(old, None)
+
+    return job_id
+
+
+def _render_jobs(key):
+    """처리 중/완료 상태를 보여 주고, 끝난 카드는 저장합니다. 모두 끝나면 업로드창을 비웁니다."""
+
+    jobs = st.session_state.get(f"{key}_jobs", [])
+    msgs = st.session_state.setdefault(f"{key}_msgs", [])
+    running = False
+
+    for j in list(jobs):
+        job = _JOBS.get(j["id"])
+
+        if job is None:
+            msgs.append(("err", f"{j['file']}: 처리 상태를 잃어버렸어요(앱이 재시작됐을 수 있어요). 다시 올려 주세요."))
+            jobs.remove(j)
+        elif job["status"] == "running":
+            running = True
+            st.info(f"⏳ {j['file']} — 카드에 맞추는 중... {int(time.time() - job['t0'])}초 (AI 방식은 20~40초 걸릴 수 있어요)")
+        elif job["status"] == "done":
+            try:
+                item_id, note = store_card(j["data"], j["name"], j["mode"], job["png"], job["note"])
+                sel = st.session_state.setdefault(f"{key}_sel", [])
+
+                if item_id not in sel:
+                    sel.append(item_id)
+
+                st.session_state[f"{key}_use_{item_id}"] = True  # 이미 목록에 있던 카드여도 ZIP 포함 체크를 켭니다
+
+                msgs.append(("ok", f"{j['file']}: 저장했어요 · {note}"))
+            except Exception as error:
+                msgs.append(("err", f"{j['file']}: 저장 실패 — {str(error)[:150]}"))
+
+            _JOBS.pop(j["id"], None)
+            jobs.remove(j)
+        else:
+            msgs.append(("err", f"{j['file']}: 처리 실패 — {job.get('err', '')}"))
+            _JOBS.pop(j["id"], None)
+            jobs.remove(j)
+
+    if not running and st.session_state.get(f"{key}_busy"):
+        # 모두 끝남 → 업로드창 비우기(새 위젯으로 교체) + 같은 파일 다시 올릴 수 있게 표시 지우기
+        st.session_state[f"{key}_busy"] = False
+        st.session_state[f"{key}_upn"] = st.session_state.get(f"{key}_upn", 0) + 1
+
+        for m in st.session_state.pop(f"{key}_markers", []):
+            st.session_state.pop(m, None)
+
+        st.rerun()
+
+    for kind, text in msgs:
+        (st.success if kind == "ok" else st.error)(text)
 
 
 def _item_bytes(item):
@@ -784,7 +878,7 @@ def event_cards_panel(key="evt"):
                 "이벤트 이미지 (여러 장 가능)",
                 type=["png", "jpg", "jpeg", "webp", "gif"],
                 accept_multiple_files=True,
-                key=f"{key}_up",
+                key=f"{key}_up_{st.session_state.get(f'{key}_upn', 0)}",
             )
 
             for file in files or []:
@@ -794,16 +888,27 @@ def event_cards_panel(key="evt"):
                 if marker in st.session_state:
                     continue
 
-                try:
-                    with st.spinner("카드에 맞추는 중... (AI 방식은 20~40초 걸릴 수 있어요)"):
-                        item_id, note = add_image(data, os.path.splitext(file.name)[0], bg_mode)
-                    st.session_state[marker] = item_id
-                    st.session_state.setdefault(f"{key}_sel", [])
-                    if item_id not in st.session_state[f"{key}_sel"]:
-                        st.session_state[f"{key}_sel"].append(item_id)
-                    st.success(f"{file.name}: 저장했어요 · {note}")
-                except Exception as error:
-                    st.error(f"{file.name}: 처리 실패 — {str(error)[:150]}")
+                if not st.session_state.get(f"{key}_busy"):
+                    st.session_state[f"{key}_msgs"] = []  # 새 작업을 시작하면 지난 안내는 지웁니다
+
+                job_id = _start_job(data, bg_mode)
+                st.session_state[marker] = job_id
+                st.session_state.setdefault(f"{key}_markers", []).append(marker)
+                st.session_state.setdefault(f"{key}_jobs", []).append({
+                    "id": job_id, "file": file.name, "name": os.path.splitext(file.name)[0],
+                    "data": data, "mode": bg_mode,
+                })
+                st.session_state[f"{key}_busy"] = True
+
+            if st.session_state.get(f"{key}_jobs") or st.session_state.get(f"{key}_msgs"):
+                if any(_JOBS.get(j["id"], {}).get("status") == "running" for j in st.session_state.get(f"{key}_jobs", [])):
+                    @st.fragment(run_every=2)
+                    def _poll_jobs():
+                        _render_jobs(key)
+
+                    _poll_jobs()
+                else:
+                    _render_jobs(key)
 
         with tab_link:
             preset = st.selectbox("페이지", list(LINK_PRESETS), key=f"{key}_preset")
