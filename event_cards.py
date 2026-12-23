@@ -42,7 +42,7 @@ MAX_KEEP = 40
 # 1. 카드 크기에 맞추기 (안 자르고 전부 보이게)
 # ---------------------------------------------------------------
 
-def fit_to_card(data, bg_mode="흐린 배경", width=CARD_W, height=CARD_H):
+def fit_to_card(data, bg_mode="여백 없이", width=CARD_W, height=CARD_H):
     """이미지 바이트 → (카드 PNG 바이트, 설명 문자열).
 
     비율을 유지한 채 카드 안에 '전부' 들어가도록 줄이거나 키워 가운데 놓습니다."""
@@ -62,6 +62,20 @@ def fit_to_card(data, bg_mode="흐린 배경", width=CARD_W, height=CARD_H):
 
     resample = Image.LANCZOS
     resized = img.resize((new_w, new_h), resample)
+
+    NOMARGIN = "여백 없이"
+
+    if bg_mode == NOMARGIN:
+        # 카드(캔버스)를 이미지 크기에 딱 맞춥니다. 위·아래·옆 어디에도 여백이 없습니다.
+        flat = Image.new("RGB", (new_w, new_h), (255, 255, 255))
+        flat.paste(resized, (0, 0), resized)
+        out = io.BytesIO()
+        flat.save(out, "PNG")
+        return out.getvalue(), (
+            f"원본 {src_w}×{src_h} → {new_w}×{new_h} "
+            f"({scale * 100:.0f}%{' 확대' if scale > 1 else ' 축소' if scale < 1 else ''}), "
+            "여백 없음 · 잘린 부분 없음"
+        )
 
     if bg_mode == "흰색":
         canvas = Image.new("RGB", (width, height), (255, 255, 255))
@@ -325,13 +339,14 @@ def event_cards_panel(key="evt"):
 
     with st.expander("🎟️ 이벤트·공지 카드 추가 (이미지를 넣으면 720×960에 맞춰 줘요)", expanded=False):
         st.caption(
-            "이미지를 넣으면 비율을 유지한 채 카드 안에 전부 들어가게 줄이거나 키워요. "
-            "내용은 자르거나 바꾸지 않고, 남는 곳만 배경으로 채웁니다."
+            "여백 없이: 가로 720(세로형은 세로 960)에 맞추고 나머지는 비율대로 정해져 위·아래·옆 여백이 없어요. "
+            "흐린 배경·흰색·검정: 720×960 카드 크기를 고정하고 남는 곳만 채웁니다. "
+            "어느 쪽이든 내용은 자르거나 바꾸지 않아요."
         )
 
         bg_mode = st.radio(
-            "남는 여백",
-            ["흐린 배경", "흰색", "검정"],
+            "맞추는 방식",
+            ["여백 없이", "흐린 배경", "흰색", "검정"],
             horizontal=True,
             key=f"{key}_bg",
         )
