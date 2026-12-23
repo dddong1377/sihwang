@@ -1,0 +1,482 @@
+"""이벤트·공지 이미지를 720×960 카드에 맞춰 주는 도구.
+
+- 이미지를 넣으면 '안 잘리고 전부 보이게' 카드 크기(720×960) 안에 들어가도록 줄여 줍니다.
+  (자르기 없음 · 늘리기 없음 · 글자나 그림을 건드리지 않고 비율 그대로 축소/확대만 합니다.
+   남는 여백은 같은 이미지를 흐리게 깔아 채웁니다. 여백 색은 바꿀 수 있어요.)
+- 만든 카드는 목록에 저장돼 나중에 다시 받을 수 있고, 카드 이미지 ZIP에 함께 넣을 수도 있습니다.
+- 홈페이지 링크에서 이미지 후보를 찾아 오는 기능도 있습니다(페이지가 스크립트로 그려지면 못 찾을 수 있어요).
+"""
+
+import base64
+import hashlib
+import io
+import json
+import os
+import re
+import tempfile
+import time
+import zipfile
+from urllib.parse import urljoin
+
+import requests
+import streamlit as st
+from PIL import Image, ImageFilter, ImageOps
+
+CARD_W, CARD_H = 720, 960
+
+LINK_PRESETS = {
+    "이벤트 목록": "https://www.mtnw.co.kr/community/event",
+    "분기베스트": "https://www.mtnw.co.kr/honor/quarter",
+    "반기베스트": "https://www.mtnw.co.kr/honor/half",
+    "연간베스트": "https://www.mtnw.co.kr/honor/year",
+    "HINT베스트": "https://www.mtnw.co.kr/honor/hint",
+    "직접 입력": "",
+}
+
+LOCAL_FILE = os.path.join(tempfile.gettempdir(), "mtnw_event_cards.json")
+MAX_STORE_BYTES = 700_000  # 저장 한 장 최대 크기(넘으면 JPEG로 저장)
+MAX_KEEP = 40
+
+
+# ---------------------------------------------------------------
+# 1. 카드 크기에 맞추기 (안 자르고 전부 보이게)
+# ---------------------------------------------------------------
+
+def fit_to_card(data, bg_mode="흐린 배경", width=CARD_W, height=CARD_H):
+    """이미지 바이트 → (카드 PNG 바이트, 설명 문자열).
+
+    비율을 유지한 채 카드 안에 '전부' 들어가도록 줄이거나 키워 가운데 놓습니다."""
+
+    img = Image.open(io.BytesIO(data))
+    img = ImageOps.exif_transpose(img)
+
+    if getattr(img, "is_animated", False):
+        img.seek(0)  # GIF 등은 첫 장면만 사용
+
+    img = img.convert("RGBA")
+    src_w, src_h = img.size
+
+    scale = min(width / src_w, height / src_h)
+    new_w = max(1, min(width, round(src_w * scale)))
+    new_h = max(1, min(height, round(src_h * scale)))
+
+    resample = Image.LANCZOS
+    resized = img.resize((new_w, new_h), resample)
+
+    if bg_mode == "흰색":
+        canvas = Image.new("RGB", (width, height), (255, 255, 255))
+    elif bg_mode == "검정":
+        canvas = Image.new("RGB", (width, height), (0, 0, 0))
+    else:
+        # 같은 이미지를 꽉 채워 깔고 흐리게 + 살짝 어둡게 (본문 이미지는 그대로 위에 얹음)
+        base = ImageOps.fit(img.convert("RGB"), (width, height), Image.BILINEAR)
+        base = base.resize((width // 6, height // 6), Image.BILINEAR)
+        base = base.filter(ImageFilter.GaussianBlur(3)).resize((width, height), Image.BICUBIC)
+        canvas = Image.blend(base, Image.new("RGB", (width, height), (0, 0, 0)), 0.35)
+
+    left = (width - new_w) // 2
+    top = (height - new_h) // 2
+    canvas.paste(resized, (left, top), resized)
+
+    out = io.BytesIO()
+    canvas.save(out, "PNG")
+
+    note = (
+        f"원본 {src_w}×{src_h} → 카드 안 {new_w}×{new_h} "
+        f"({scale * 100:.0f}%{' 확대' if scale > 1 else ' 축소' if scale < 1 else ''}), "
+        "잘린 부분 없음"
+    )
+
+    return out.getvalue(), note
+
+
+def _compact(png_bytes):
+    """저장용: PNG가 너무 크면 고화질 JPEG로. → (바이트, mime)"""
+
+    if len(png_bytes) <= MAX_STORE_BYTES:
+        return png_bytes, "image/png"
+
+    img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+
+    for quality in (95, 92, 88, 82):
+        out = io.BytesIO()
+        img.save(out, "JPEG", quality=quality, subsampling=0)
+
+        if out.tell() <= MAX_STORE_BYTES:
+            break
+
+    return out.getvalue(), "image/jpeg"
+
+
+# ---------------------------------------------------------------
+# 2. 저장 목록 (EVENT_GIST_ID가 있으면 GitHub Gist, 없으면 서버 임시 파일)
+# ---------------------------------------------------------------
+
+def _secret(key):
+    try:
+        value = st.secrets.get(key)
+    except Exception:
+        value = None
+
+    return str(value or os.getenv(key, "")).strip()
+
+
+def _gist_ready():
+    return bool(_secret("GIST_TOKEN") and _secret("EVENT_GIST_ID"))
+
+
+def _gist_headers():
+    return {
+        "Authorization": f"Bearer {_secret('GIST_TOKEN')}",
+        "Accept": "application/vnd.github+json",
+    }
+
+
+def _gist_url():
+    return f"https://api.github.com/gists/{_secret('EVENT_GIST_ID')}"
+
+
+def _load_all():
+    """{id: {name, created, mime, b64}}"""
+
+    if _gist_ready():
+        try:
+            response = requests.get(_gist_url(), headers=_gist_headers(), timeout=10)
+            response.raise_for_status()
+            items = {}
+
+            for fname, file in response.json().get("files", {}).items():
+                if not fname.startswith("evt_"):
+                    continue
+
+                content = file.get("content", "")
+
+                if file.get("truncated") and file.get("raw_url"):
+                    content = requests.get(file["raw_url"], timeout=15).text
+
+                try:
+                    items[fname[4:-5]] = json.loads(content)
+                except Exception:
+                    continue
+
+            return items
+
+        except Exception as error:
+            st.session_state["evt_store_error"] = f"Gist 읽기 실패: {error}"
+
+    try:
+        with open(LOCAL_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_local(items):
+    try:
+        with open(LOCAL_FILE, "w", encoding="utf-8") as f:
+            json.dump(items, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def _save_item(item_id, item):
+    items = st.session_state.get("evt_items")
+
+    if items is None:
+        items = _load_all()
+
+    items[item_id] = item
+
+    # 오래된 것부터 정리
+    for old in sorted(items, key=lambda k: items[k].get("created", 0))[:-MAX_KEEP]:
+        items.pop(old, None)
+
+        if _gist_ready():
+            try:
+                requests.patch(_gist_url(), headers=_gist_headers(),
+                               json={"files": {f"evt_{old}.json": None}}, timeout=10)
+            except Exception:
+                pass
+
+    st.session_state["evt_items"] = items
+    _write_local(items)
+
+    if _gist_ready():
+        response = requests.patch(
+            _gist_url(),
+            headers=_gist_headers(),
+            json={"files": {f"evt_{item_id}.json": {"content": json.dumps(item, ensure_ascii=False)}}},
+            timeout=20,
+        )
+        response.raise_for_status()
+
+
+def _delete_item(item_id):
+    items = st.session_state.get("evt_items") or _load_all()
+    items.pop(item_id, None)
+    st.session_state["evt_items"] = items
+    _write_local(items)
+
+    if _gist_ready():
+        try:
+            requests.patch(_gist_url(), headers=_gist_headers(),
+                           json={"files": {f"evt_{item_id}.json": None}}, timeout=10)
+        except Exception:
+            pass
+
+
+def _items():
+    if "evt_items" not in st.session_state:
+        st.session_state["evt_items"] = _load_all()
+
+    return st.session_state["evt_items"]
+
+
+def add_image(data, name, bg_mode):
+    """이미지를 카드에 맞춰 목록에 저장하고 (id, 설명)을 돌려줍니다."""
+
+    png, note = fit_to_card(data, bg_mode)
+    blob, mime = _compact(png)
+    item_id = hashlib.sha1(data + bg_mode.encode()).hexdigest()[:10]
+
+    _save_item(item_id, {
+        "name": name,
+        "created": time.time(),
+        "mime": mime,
+        "note": note,
+        "b64": base64.b64encode(blob).decode("ascii"),
+    })
+
+    return item_id, note
+
+
+def _item_bytes(item):
+    return base64.b64decode(item["b64"])
+
+
+def _ext(item):
+    return "png" if item.get("mime") == "image/png" else "jpg"
+
+
+# ---------------------------------------------------------------
+# 3. 홈페이지 링크에서 이미지 후보 찾기
+# ---------------------------------------------------------------
+
+_IMG_RE = re.compile(
+    r"""(?:src|data-src|data-original|content|href|url\()\s*=?\s*["']?\(?([^"'\s)>]+?\.(?:png|jpe?g|webp|gif)(?:\?[^"'\s)>]*)?)""",
+    re.IGNORECASE,
+)
+_SKIP = ("logo", "icon", "ico-", "ico_", "sprite", "favicon", "btn_", "arrow", "blank", "ogimage", "banner_top")
+
+
+def find_images(url):
+    """페이지 HTML에서 이미지 주소 후보를 찾습니다. → (후보 목록, 안내 문구)"""
+
+    try:
+        response = requests.get(
+            url, timeout=12,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; MTNW-card/1.0)", "Accept-Language": "ko"},
+        )
+        response.raise_for_status()
+        response.encoding = response.apparent_encoding or response.encoding
+        html_text = response.text
+    except Exception as error:
+        return [], f"페이지를 열지 못했어요: {str(error)[:150]}"
+
+    found, seen = [], set()
+
+    for match in _IMG_RE.finditer(html_text):
+        raw = match.group(1).replace("\\/", "/").replace("&amp;", "&")
+        full = urljoin(response.url, raw)
+        lowered = full.lower()
+
+        if full in seen or any(word in lowered for word in _SKIP):
+            continue
+
+        seen.add(full)
+        found.append(full)
+
+    if not found:
+        return [], (
+            "이 페이지 원본에서는 이미지 주소를 찾지 못했어요. "
+            "이벤트 목록이 스크립트로 나중에 그려지는 페이지일 수 있어요. "
+            "그럴 땐 이미지를 직접 올려 주세요."
+        )
+
+    return found[:30], f"이미지 후보 {len(found[:30])}개를 찾았어요. 맞는 것만 골라 주세요."
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _download(url):
+    response = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
+    response.raise_for_status()
+    return response.content
+
+
+# ---------------------------------------------------------------
+# 4. 화면
+# ---------------------------------------------------------------
+
+def event_cards_panel(key="evt"):
+    """카드 이미지 만들기 위에 놓는 패널. 카드 이미지 ZIP에 함께 넣을 목록을 돌려줍니다.
+
+    돌려주는 값: [{"name": 파일명, "data_url": "data:image/..;base64,.."}, ...]"""
+
+    with st.expander("🎟️ 이벤트·공지 카드 추가 (이미지를 넣으면 720×960에 맞춰 줘요)", expanded=False):
+        st.caption(
+            "이미지를 넣으면 비율을 유지한 채 카드 안에 전부 들어가게 줄이거나 키워요. "
+            "내용은 자르거나 바꾸지 않고, 남는 곳만 배경으로 채웁니다."
+        )
+
+        bg_mode = st.radio(
+            "남는 여백",
+            ["흐린 배경", "흰색", "검정"],
+            horizontal=True,
+            key=f"{key}_bg",
+        )
+
+        tab_up, tab_link, tab_list = st.tabs(["이미지 올리기", "홈페이지 링크에서 찾기", "저장 목록"])
+
+        with tab_up:
+            files = st.file_uploader(
+                "이벤트 이미지 (여러 장 가능)",
+                type=["png", "jpg", "jpeg", "webp", "gif"],
+                accept_multiple_files=True,
+                key=f"{key}_up",
+            )
+
+            for file in files or []:
+                data = file.getvalue()
+                marker = f"{key}_done_{hashlib.sha1(data).hexdigest()[:8]}_{bg_mode}"
+
+                if marker in st.session_state:
+                    continue
+
+                try:
+                    item_id, note = add_image(data, os.path.splitext(file.name)[0], bg_mode)
+                    st.session_state[marker] = item_id
+                    st.session_state.setdefault(f"{key}_sel", [])
+                    if item_id not in st.session_state[f"{key}_sel"]:
+                        st.session_state[f"{key}_sel"].append(item_id)
+                    st.success(f"{file.name}: 저장했어요 · {note}")
+                except Exception as error:
+                    st.error(f"{file.name}: 처리 실패 — {str(error)[:150]}")
+
+        with tab_link:
+            preset = st.selectbox("페이지", list(LINK_PRESETS), key=f"{key}_preset")
+            url = st.text_input(
+                "주소",
+                value=LINK_PRESETS[preset],
+                key=f"{key}_url_{preset}",
+                help="분기·반기·연간 베스트 주소는 시기마다 바뀌니, 필요하면 직접 붙여넣으세요.",
+            )
+
+            if st.button("이미지 후보 찾기", key=f"{key}_find") and url.strip():
+                with st.spinner("페이지에서 이미지 찾는 중..."):
+                    cands, msg = find_images(url.strip())
+                st.session_state[f"{key}_cands"] = cands
+                st.session_state[f"{key}_cands_msg"] = msg
+
+            if st.session_state.get(f"{key}_cands_msg"):
+                st.caption(st.session_state[f"{key}_cands_msg"])
+
+            for idx, cand in enumerate(st.session_state.get(f"{key}_cands", [])):
+                c1, c2 = st.columns([1, 3], vertical_alignment="center")
+
+                try:
+                    c1.image(_download(cand), use_container_width=True)
+                except Exception:
+                    c1.caption("미리보기 실패")
+
+                c2.caption(cand)
+
+                if c2.button("이 이미지로 카드 만들기", key=f"{key}_cand_{idx}"):
+                    try:
+                        item_id, note = add_image(_download(cand), cand.rsplit("/", 1)[-1].split("?")[0].rsplit(".", 1)[0], bg_mode)
+                        st.session_state.setdefault(f"{key}_sel", [])
+                        if item_id not in st.session_state[f"{key}_sel"]:
+                            st.session_state[f"{key}_sel"].append(item_id)
+                        st.success(f"저장했어요 · {note}")
+                    except Exception as error:
+                        st.error(f"실패: {str(error)[:150]}")
+
+        items = _items()
+
+        with tab_list:
+            if st.session_state.get("evt_store_error"):
+                st.warning(st.session_state["evt_store_error"])
+
+            if not _gist_ready():
+                st.caption(
+                    "⚠️ 지금은 서버 임시 저장이라 앱이 재시작되면 목록이 사라질 수 있어요. "
+                    "계속 보관하려면 Secrets에 EVENT_GIST_ID(이벤트 전용 비공개 Gist)를 넣어 주세요."
+                )
+
+            if not items:
+                st.caption("저장된 카드가 없어요.")
+
+            order = sorted(items, key=lambda k: items[k].get("created", 0), reverse=True)
+            selected = st.session_state.setdefault(f"{key}_sel", [])
+
+            for item_id in order:
+                item = items[item_id]
+                c1, c2 = st.columns([1, 3], vertical_alignment="center")
+                c1.image(_item_bytes(item), use_container_width=True)
+                day = time.strftime("%Y-%m-%d", time.localtime(item.get("created", 0)))
+                c2.markdown(f"**{item.get('name', '')}** · {day}")
+                c2.caption(item.get("note", ""))
+
+                b1, b2, b3 = c2.columns(3)
+                b1.download_button(
+                    "받기",
+                    _item_bytes(item),
+                    file_name=f"{item.get('name', 'event')}_카드.{_ext(item)}",
+                    mime=item.get("mime", "image/png"),
+                    key=f"{key}_dl_{item_id}",
+                )
+
+                use = b2.checkbox("ZIP에 포함", value=item_id in selected, key=f"{key}_use_{item_id}")
+
+                if use and item_id not in selected:
+                    selected.append(item_id)
+                elif not use and item_id in selected:
+                    selected.remove(item_id)
+
+                if b3.button("삭제", key=f"{key}_del_{item_id}"):
+                    _delete_item(item_id)
+                    if item_id in selected:
+                        selected.remove(item_id)
+                    st.rerun()
+
+            if len(order) > 1:
+                buf = io.BytesIO()
+
+                with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+                    for item_id in order:
+                        item = items[item_id]
+                        z.writestr(f"{item.get('name', item_id)}_카드.{_ext(item)}", _item_bytes(item))
+
+                st.download_button("📦 저장된 카드 전체 ZIP 받기", buf.getvalue(),
+                                   file_name="이벤트카드_전체.zip", key=f"{key}_dlall")
+
+        selected = [s for s in st.session_state.get(f"{key}_sel", []) if s in items]
+        st.session_state[f"{key}_sel"] = selected
+
+        if selected:
+            st.info(f"카드 이미지 ZIP에 이벤트 카드 {len(selected)}장이 함께 들어가요. (목록 탭에서 바꿀 수 있어요)")
+
+    extras = []
+
+    for n, item_id in enumerate(st.session_state.get(f"{key}_sel", []), start=1):
+        item = items.get(item_id)
+
+        if not item:
+            continue
+
+        extras.append({
+            "name": f"이벤트{n:02d}_{re.sub(r'[^0-9A-Za-z가-힣_-]+', '-', item.get('name', 'event'))[:20]}.{_ext(item)}",
+            "data_url": f"data:{item.get('mime', 'image/png')};base64,{item['b64']}",
+        })
+
+    return extras

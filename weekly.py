@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from kakao_text import to_kakao_text
 from emphasis import emphasize, bold_headings
 from card_images import render_card_images
+from event_cards import event_cards_panel
 from paper_images import render_paper_images
 
 import requests
@@ -2233,7 +2234,7 @@ def copy_buttons(markdown):
     """
 
     components.html(page, height=45)
-    render_card_images(markdown, "주간정리")
+    render_card_images(markdown, "주간정리", extra_cards=event_cards_panel("evt_week"))
     chart = None
     info = st.session_state.get("wk_index")
 

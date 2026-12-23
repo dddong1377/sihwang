@@ -746,6 +746,16 @@ async function make() {
       items.push({name, blob});
       const img = document.createElement('img'); img.src = URL.createObjectURL(blob); img.title = name; img.alt = name; prev.appendChild(img);
     }
+    for (const ex of (D.extra || [])) {
+      const bin = atob(ex.data_url.split(',')[1]);
+      const bytes = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+      const mime = ex.data_url.slice(5, ex.data_url.indexOf(';'));
+      const name = String(files.length + 1).padStart(2, '0') + '_' + ex.name;
+      const blob = new Blob([bytes], {type: mime});
+      files.push({name, data: bytes}); items.push({name, blob});
+      const img = document.createElement('img'); img.src = URL.createObjectURL(blob); img.title = name; img.alt = name; prev.appendChild(img);
+    }
     const zip = makeZip(files), zipName = D.prefix + '_카드이미지.zip';
     const box = document.getElementById('acts'); showActions(box, items, [{label: '📦 ZIP으로 받기', blob: zip, name: zipName}]);
     if (!TOUCH) { download(zip, zipName); st.textContent = ' 완료 · ' + pages.length + '장 (ZIP으로 내려받았습니다)'; }
@@ -767,7 +777,7 @@ body{background:transparent;font-family:'Malgun Gothic','Apple SD Gothic Neo',sa
 """ + MOBILE_CSS
 
 
-def build_data(markdown, prefix, now_token="", scale=1):
+def build_data(markdown, prefix, now_token="", scale=1, extra_cards=None):
     title, summary, sections = parse_markdown(markdown)
 
     data = {
@@ -776,6 +786,7 @@ def build_data(markdown, prefix, now_token="", scale=1):
         "scale": scale,
         "cover": {"title": title, "summary": summary},
         "fonts": _font_data(),
+        "extra": extra_cards or [],
         "sections": [],
     }
 
@@ -819,13 +830,13 @@ def build_data(markdown, prefix, now_token="", scale=1):
     return data
 
 
-def render_card_images(markdown, prefix, now_token="", scale=1):
+def render_card_images(markdown, prefix, now_token="", scale=1, extra_cards=None):
     """'🖼️ 카드 이미지 만들기' 버튼과 미리보기를 표시합니다.
 
     prefix: 파일 이름 머리말(예: '장전시황'). now_token: 오후 시황의 시각 자리표시자."""
 
     payload = json.dumps(
-        build_data(markdown, prefix, now_token, scale), ensure_ascii=False
+        build_data(markdown, prefix, now_token, scale, extra_cards), ensure_ascii=False
     ).replace("</", "<\\/")
 
     page = f"""
