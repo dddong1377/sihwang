@@ -740,18 +740,19 @@ def event_cards_panel(key="evt"):
 
     돌려주는 값: [{"name": 파일명, "data_url": "data:image/..;base64,.."}, ...]"""
 
-    # 한 화면에서 여러 번 불려도(저장된 시황글 목록 등) key가 겹치지 않게 호출 순서대로 번호를 붙입니다.
+    # 한 화면에서 여러 번 불려도(저장된 시황글 목록 등) key가 겹치지 않게, 한 번 실행(rerun) 안에서의 호출 순서대로 번호를 붙입니다.
+    # 실행이 새로 시작되면 ctx.cursors 가 새 객체로 바뀌므로 그걸로 "새 실행"을 알아봅니다.
     try:
         from streamlit.runtime.scriptrunner import get_script_run_ctx
 
-        run_id = get_script_run_ctx().script_run_id
+        marker = get_script_run_ctx().cursors
     except Exception:
-        run_id = None
+        marker = None
 
     seen = st.session_state.get("_evt_panel_seen")
 
-    if not seen or seen.get("run") != run_id:
-        seen = {"run": run_id, "n": {}}
+    if not seen or seen.get("marker") is not marker or marker is None:
+        seen = {"marker": marker, "n": {}}
         st.session_state["_evt_panel_seen"] = seen
 
     seen["n"][key] = seen["n"].get(key, 0) + 1
