@@ -104,6 +104,91 @@ def fit_to_card(data, bg_mode="여백 없이", width=CARD_W, height=CARD_H):
     return out.getvalue(), note
 
 
+AI_MODE = "AI로 위아래 이어 그리기 (720×960)"
+AI_PROMPT = (
+    "This is a 720x960 canvas. The sharp rectangular banner in the middle is an ORIGINAL image; "
+    "the flat gray areas around it are empty. Fill ONLY the gray areas by naturally extending the "
+    "banner's own artwork: continue the background colors, gradients, lighting and patterns, and "
+    "continue any subject that is cut off at the banner edge (for example a person's body or clothes "
+    "keep going) in the same style. Do NOT change, redraw, move, resize or crop the banner itself. "
+    "Do NOT add any new text, logos, watermarks, numbers or extra objects. "
+    "Output the whole 720x960 image with no gray left."
+)
+
+
+def ai_extend(data, width=CARD_W, height=CARD_H):
+    """원본은 한 픽셀도 바꾸지 않고, 남는 위아래(또는 좌우)만 AI가 그림을 이어 그려 720×960을 채웁니다.
+    → (카드 PNG 바이트, 설명)"""
+
+    key = _secret("GEMINI_API_KEY") or _secret("GOOGLE_API_KEY")
+
+    if not key:
+        raise RuntimeError("Secrets에 GEMINI_API_KEY가 없어요. 넣으면 AI 이어 그리기를 쓸 수 있어요.")
+
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+
+    if getattr(img, "is_animated", False):
+        img.seek(0)
+
+    img = img.convert("RGBA")
+    src_w, src_h = img.size
+    scale = min(width / src_w, height / src_h)
+    new_w, new_h = max(1, min(width, round(src_w * scale))), max(1, min(height, round(src_h * scale)))
+    left, top = (width - new_w) // 2, (height - new_h) // 2
+
+    flat = Image.new("RGB", (new_w, new_h), (255, 255, 255))
+    flat.paste(img.resize((new_w, new_h), Image.LANCZOS), (0, 0), img.resize((new_w, new_h), Image.LANCZOS))
+
+    if new_w == width and new_h == height:
+        out = io.BytesIO()
+        flat.save(out, "PNG")
+        return out.getvalue(), "이미 720×960 비율이라 그대로 썼어요"
+
+    canvas = Image.new("RGB", (width, height), (128, 128, 128))
+    canvas.paste(flat, (left, top))
+
+    from google import genai
+    from google.genai import types
+
+    model = _secret("GEMINI_IMAGE_MODEL") or "gemini-2.5-flash-image"
+    client = genai.Client(api_key=key)
+    response = client.models.generate_content(
+        model=model,
+        contents=[AI_PROMPT, canvas],
+        config=types.GenerateContentConfig(response_modalities=["IMAGE", "TEXT"]),
+    )
+
+    generated = None
+
+    for cand in getattr(response, "candidates", None) or []:
+        for part in getattr(getattr(cand, "content", None), "parts", None) or []:
+            inline = getattr(part, "inline_data", None)
+
+            if inline is not None and getattr(inline, "data", None):
+                generated = Image.open(io.BytesIO(inline.data)).convert("RGB")
+                break
+
+        if generated is not None:
+            break
+
+    if generated is None:
+        raise RuntimeError("AI가 이미지를 돌려주지 않았어요. 잠시 뒤 다시 시도하거나 다른 방식을 써 주세요.")
+
+    if abs(generated.width / generated.height - width / height) > 0.03:
+        raise RuntimeError(f"AI 결과 비율({generated.width}×{generated.height})이 카드와 달라 쓰지 않았어요.")
+
+    generated = generated.resize((width, height), Image.LANCZOS)
+    generated.paste(flat, (left, top))  # 원본 부분은 원래 픽셀 그대로 되돌려 덮어씀
+
+    out = io.BytesIO()
+    generated.save(out, "PNG")
+
+    return out.getvalue(), (
+        f"원본 {src_w}×{src_h} → {new_w}×{new_h}로 가운데에 그대로 두고, "
+        f"나머지를 AI({model})가 이어 그려 720×960으로 맞춤"
+    )
+
+
 def _compact(png_bytes):
     """저장용: PNG가 너무 크면 고화질 JPEG로. → (바이트, mime)"""
 
@@ -250,7 +335,11 @@ def _items():
 def add_image(data, name, bg_mode):
     """이미지를 카드에 맞춰 목록에 저장하고 (id, 설명)을 돌려줍니다."""
 
-    png, note = fit_to_card(data, bg_mode)
+    if bg_mode == AI_MODE:
+        png, note = ai_extend(data)
+    else:
+        png, note = fit_to_card(data, bg_mode)
+
     blob, mime = _compact(png)
     item_id = hashlib.sha1(data + bg_mode.encode()).hexdigest()[:10]
 
@@ -340,13 +429,14 @@ def event_cards_panel(key="evt"):
     with st.expander("🎟️ 이벤트·공지 카드 추가 (이미지를 넣으면 720×960에 맞춰 줘요)", expanded=False):
         st.caption(
             "여백 없이: 가로 720(세로형은 세로 960)에 맞추고 나머지는 비율대로 정해져 위·아래·옆 여백이 없어요. "
+            "AI 이어 그리기: 원본은 그대로 두고 남는 곳만 AI가 그림을 이어 그려 720×960을 꽉 채워요(GEMINI_API_KEY 필요). "
             "흐린 배경·흰색·검정: 720×960 카드 크기를 고정하고 남는 곳만 채웁니다. "
             "어느 쪽이든 내용은 자르거나 바꾸지 않아요."
         )
 
         bg_mode = st.radio(
             "맞추는 방식",
-            ["여백 없이", "흐린 배경", "흰색", "검정"],
+            ["여백 없이", AI_MODE, "흐린 배경", "흰색", "검정"],
             horizontal=True,
             key=f"{key}_bg",
         )
@@ -369,7 +459,8 @@ def event_cards_panel(key="evt"):
                     continue
 
                 try:
-                    item_id, note = add_image(data, os.path.splitext(file.name)[0], bg_mode)
+                    with st.spinner("카드에 맞추는 중... (AI 방식은 20~40초 걸릴 수 있어요)"):
+                        item_id, note = add_image(data, os.path.splitext(file.name)[0], bg_mode)
                     st.session_state[marker] = item_id
                     st.session_state.setdefault(f"{key}_sel", [])
                     if item_id not in st.session_state[f"{key}_sel"]:
