@@ -740,6 +740,25 @@ def event_cards_panel(key="evt"):
 
     돌려주는 값: [{"name": 파일명, "data_url": "data:image/..;base64,.."}, ...]"""
 
+    # 한 화면에서 여러 번 불려도(저장된 시황글 목록 등) key가 겹치지 않게 호출 순서대로 번호를 붙입니다.
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        run_id = get_script_run_ctx().script_run_id
+    except Exception:
+        run_id = None
+
+    seen = st.session_state.get("_evt_panel_seen")
+
+    if not seen or seen.get("run") != run_id:
+        seen = {"run": run_id, "n": {}}
+        st.session_state["_evt_panel_seen"] = seen
+
+    seen["n"][key] = seen["n"].get(key, 0) + 1
+
+    if seen["n"][key] > 1:
+        key = f"{key}_{seen['n'][key]}"
+
     with st.expander("🎟️ 이벤트·공지 카드 추가 (이미지를 넣으면 720×960에 맞춰 줘요)", expanded=False):
         st.caption(
             "여백 없이: 가로 720(세로형은 세로 960)에 맞추고 나머지는 비율대로 정해져 위·아래·옆 여백이 없어요. "
