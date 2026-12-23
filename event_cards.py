@@ -352,6 +352,64 @@ def cf_extend(data, width=CARD_W, height=CARD_H):
     )
 
 
+CF_RECOMPOSE_MODE = "무료 AI 세로형 재구성 (Cloudflare · 실험)"
+
+
+def cf_recompose(data, width=CARD_W, height=CARD_H):
+    """Cloudflare 무료 AI(FLUX.2 klein)가 가로 배너를 세로 구도로 다시 배치합니다. → (PNG 바이트, 설명)
+
+    ※ 입력 이미지가 512 미만으로 줄어들어 작은 글자는 깨질 수 있어요. 결과를 꼭 확인하세요."""
+
+    account = _secret("CLOUDFLARE_ACCOUNT_ID")
+    token = _secret("CLOUDFLARE_API_TOKEN")
+    missing = [n for n, v in (("CLOUDFLARE_ACCOUNT_ID", account), ("CLOUDFLARE_API_TOKEN", token)) if not v]
+
+    if missing:
+        raise RuntimeError("Secrets에서 못 찾은 항목: " + ", ".join(missing))
+
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+
+    if getattr(img, "is_animated", False):
+        img.seek(0)
+
+    img = img.convert("RGB")
+    k = 504 / max(img.size)  # 입력은 512×512보다 작아야 함
+    small = img.resize((max(1, round(img.width * k)), max(1, round(img.height * k))), Image.LANCZOS)
+    buf = io.BytesIO()
+    small.save(buf, "PNG")
+
+    model = _secret("CLOUDFLARE_IMAGE_MODEL") or "@cf/black-forest-labs/flux-2-klein-9b"
+    response = requests.post(
+        f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"input_image_0": ("input.png", buf.getvalue(), "image/png")},
+        data={"prompt": RECOMPOSE_PROMPT, "width": "576", "height": "768"},
+        timeout=120,
+    )
+
+    if response.status_code != 200:
+        raise RuntimeError(f"Cloudflare 응답 오류 {response.status_code}: {response.text[:200]}")
+
+    if response.headers.get("content-type", "").startswith("image"):
+        raw = response.content
+    else:
+        try:
+            body = response.json()
+            raw = base64.b64decode((body.get("result") or body).get("image"))
+        except Exception:
+            raise RuntimeError(f"Cloudflare 응답을 해석하지 못했어요: {response.text[:200]}")
+
+    generated = Image.open(io.BytesIO(raw)).convert("RGB")
+
+    if abs(generated.width / generated.height - width / height) > 0.03:
+        raise RuntimeError(f"결과 비율({generated.width}×{generated.height})이 3:4가 아니라 쓰지 않았어요.")
+
+    out = io.BytesIO()
+    generated.resize((width, height), Image.LANCZOS).save(out, "PNG")
+
+    return out.getvalue(), "Cloudflare 무료 AI(FLUX.2 klein)가 세로형으로 다시 배치 · 글자·인물이 원본과 다를 수 있어 꼭 확인하세요"
+
+
 def stack_items(item_ids, bg_mode="흰색"):
     """저장된 카드 여러 장을 한 장의 720×960에 위아래로 쌓습니다. 원본은 그대로(비율 유지)."""
 
@@ -575,7 +633,9 @@ def _items():
 def add_image(data, name, bg_mode):
     """이미지를 카드에 맞춰 목록에 저장하고 (id, 설명)을 돌려줍니다."""
 
-    if bg_mode == CF_MODE:
+    if bg_mode == CF_RECOMPOSE_MODE:
+        png, note = cf_recompose(data)
+    elif bg_mode == CF_MODE:
         png, note = cf_extend(data)
     elif bg_mode in (AI_MODE, RECOMPOSE_MODE):
         try:
@@ -683,6 +743,7 @@ def event_cards_panel(key="evt"):
     with st.expander("🎟️ 이벤트·공지 카드 추가 (이미지를 넣으면 720×960에 맞춰 줘요)", expanded=False):
         st.caption(
             "여백 없이: 가로 720(세로형은 세로 960)에 맞추고 나머지는 비율대로 정해져 위·아래·옆 여백이 없어요. "
+            "무료 AI 세로형 재구성: Cloudflare 무료 AI가 요소를 세로 구도로 다시 배치해요(실험, 글자가 깨질 수 있음). "
             "무료 AI 이어 그리기: Cloudflare 무료 한도로 원본은 그대로 두고 남는 곳만 이어 그려요(CLOUDFLARE_ACCOUNT_ID·CLOUDFLARE_API_TOKEN 필요, 품질 낮을 수 있음). "
             "AI 세로형 재구성: 이미지를 세로 카드에 맞게 다시 배치해 720×960으로 만들어요(원본과 달라질 수 있어 확인 필요). "
             "AI 이어 그리기: 원본은 그대로 두고 남는 곳만 AI가 그림을 이어 그려 720×960을 꽉 채워요(GEMINI_API_KEY 필요). "
@@ -692,7 +753,7 @@ def event_cards_panel(key="evt"):
 
         bg_mode = st.radio(
             "맞추는 방식",
-            ["여백 없이", CF_MODE, RECOMPOSE_MODE, AI_MODE, "흐린 배경", "흰색", "검정"],
+            ["여백 없이", CF_RECOMPOSE_MODE, CF_MODE, RECOMPOSE_MODE, AI_MODE, "흐린 배경", "흰색", "검정"],
             horizontal=True,
             key=f"{key}_bg",
         )
