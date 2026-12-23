@@ -834,26 +834,6 @@ def event_cards_panel(key="evt"):
 
     돌려주는 값: [{"name": 파일명, "data_url": "data:image/..;base64,.."}, ...]"""
 
-    # 한 화면에서 여러 번 불려도(저장된 시황글 목록 등) key가 겹치지 않게, 한 번 실행(rerun) 안에서의 호출 순서대로 번호를 붙입니다.
-    # 실행이 새로 시작되면 ctx.cursors 가 새 객체로 바뀌므로 그걸로 "새 실행"을 알아봅니다.
-    try:
-        from streamlit.runtime.scriptrunner import get_script_run_ctx
-
-        marker = get_script_run_ctx().cursors
-    except Exception:
-        marker = None
-
-    seen = st.session_state.get("_evt_panel_seen")
-
-    if not seen or seen.get("marker") is not marker or marker is None:
-        seen = {"marker": marker, "n": {}}
-        st.session_state["_evt_panel_seen"] = seen
-
-    seen["n"][key] = seen["n"].get(key, 0) + 1
-
-    if seen["n"][key] > 1:
-        key = f"{key}_{seen['n'][key]}"
-
     with st.expander("🎟️ 이벤트·공지 카드 추가 (이미지를 넣으면 720×960에 맞춰 줘요)", expanded=False):
         st.caption(
             "여백 없이: 가로 720(세로형은 세로 960)에 맞추고 나머지는 비율대로 정해져 위·아래·옆 여백이 없어요. "
@@ -894,12 +874,31 @@ def event_cards_panel(key="evt"):
 
             if go:
                 st.session_state[f"{key}_msgs"] = []  # 지난 안내는 지웁니다
+                slow = bg_mode in (CF_MODE, CF_RECOMPOSE_MODE, AI_MODE, RECOMPOSE_MODE)
+                quick_done = False
 
                 for file in files or []:
                     data = file.getvalue()
                     marker = f"{key}_done_{hashlib.sha1(data).hexdigest()[:8]}_{bg_mode}"
 
                     if marker in st.session_state:
+                        continue
+
+                    if not slow:
+                        # 금방 끝나는 방식은 바로 처리합니다.
+                        try:
+                            item_id, note = add_image(data, os.path.splitext(file.name)[0], bg_mode)
+                            sel = st.session_state.setdefault(f"{key}_sel", [])
+
+                            if item_id not in sel:
+                                sel.append(item_id)
+
+                            st.session_state[f"{key}_use_{item_id}"] = True
+                            st.session_state[f"{key}_msgs"].append(("ok", f"{file.name}: 저장했어요 · {note}"))
+                        except Exception as error:
+                            st.session_state[f"{key}_msgs"].append(("err", f"{file.name}: 처리 실패 — {str(error)[:150]}"))
+
+                        quick_done = True
                         continue
 
                     job_id = _start_job(data, bg_mode)
@@ -910,6 +909,15 @@ def event_cards_panel(key="evt"):
                         "data": data, "mode": bg_mode,
                     })
                     st.session_state[f"{key}_busy"] = True
+
+                if quick_done and not st.session_state.get(f"{key}_busy"):
+                    st.session_state[f"{key}_upn"] = st.session_state.get(f"{key}_upn", 0) + 1  # 업로드창 비우기
+                    st.rerun()
+
+            st.caption(
+                f"진행 상태: 올린 파일 {n_files}장 · 처리 중 {len(st.session_state.get(f'{key}_jobs', []))}건 · "
+                f"저장 목록 {len(_items())}장"
+            )
 
             if st.session_state.get(f"{key}_jobs") or st.session_state.get(f"{key}_msgs"):
                 if any(_JOBS.get(j["id"], {}).get("status") == "running" for j in st.session_state.get(f"{key}_jobs", [])):

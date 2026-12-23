@@ -5300,7 +5300,7 @@ def md_to_html(markdown):
 
     return "\n".join(output)
 
-def copy_buttons(markdown):
+def copy_buttons(markdown, ev_key="evt_aft"):
     """서식 포함 복사 및 마크다운 복사 버튼."""
     markdown = emphasize(markdown)
     payload = json.dumps(
@@ -5384,7 +5384,7 @@ def copy_buttons(markdown):
     """
 
     components.html(page, height=45)
-    render_card_images(markdown, "오후시황", now_token=NOW_TOKEN, extra_cards=event_cards_panel("evt_aft"))
+    render_card_images(markdown, "오후시황", now_token=NOW_TOKEN, extra_cards=event_cards_panel(ev_key))
     render_paper_images(markdown, "오후지면", now_token=NOW_TOKEN)
 
 
@@ -5604,7 +5604,7 @@ def render_saved_aft_posts():
             "아래에서 복사·카드 이미지만 쓸 수 있습니다."
         )
  
-        copy_buttons(text)
+        copy_buttons(text, ev_key="evt_aft_arc")
  
         with st.container(border=True):
             st.markdown(text)
